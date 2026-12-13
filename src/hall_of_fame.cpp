@@ -15,11 +15,10 @@ bool HallOfFame::record(const Candidate& candidate) {
     return true;
 }
 
-void HallOfFame::refine(const std::function<double(const Expression&)>& objective,
-                        const ConstantOptimizationOptions& options) {
+void HallOfFame::refine(const std::function<OptimizedExpression(const Expression&)>& optimize) {
     for (auto& [complexity, entry] : entries_) {
         if (entry.converged) continue;
-        auto optimized = optimize_constants(entry.candidate.expression, objective, options);
+        auto optimized = optimize(entry.candidate.expression);
         const bool improved = optimized.loss < entry.candidate.train_loss;
         if (improved) {
             entry.candidate = {std::move(optimized.expression), optimized.loss, std::nullopt};

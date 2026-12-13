@@ -20,7 +20,7 @@ struct Shard {
 Shard parse_shard(std::string_view text);  // "K/N"
 
 // NAME=VALUE override of a search setting for ablation studies (population, populations, migration, parsimony, simplify,
-// optimize, crossover, tournament, win_probability, optimizer, optimizer_evaluations).
+// optimize, crossover, tournament, win_probability, optimizer, optimizer_evaluations, vector_math).
 void apply_setting(SearchOptions& options, const std::string& setting);
 
 struct RunSelection {

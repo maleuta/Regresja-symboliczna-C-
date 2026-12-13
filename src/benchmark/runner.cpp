@@ -119,6 +119,7 @@ void apply_setting(SearchOptions& options, const std::string& setting) {
     else if (name == "tournament") options.tournament_size = parse_size(value);
     else if (name == "win_probability") options.tournament_win_probability = parse_double(value);
     else if (name == "optimizer_evaluations") options.optimization.max_evaluations = parse_size(value);
+    else if (name == "vector_math") use_vector_math(value == "1" || value == "true");  // process-wide
     else if (name == "optimizer") {
         if (value != "bfgs" && value != "coordinate") throw std::invalid_argument("optimizer=bfgs|coordinate");
         options.optimization.method = value == "bfgs" ? ConstantOptimizationOptions::Method::bfgs

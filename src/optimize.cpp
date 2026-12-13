@@ -13,6 +13,15 @@ OptimizedExpression optimize_constants(const Expression& expression,
                                        const std::function<double(const Expression&)>& objective,
                                        const ConstantOptimizationOptions& options) {
     require(static_cast<bool>(objective), "Constant optimization needs an objective");
+    const ConstantObjective of_values = [&](std::span<const double> values) {
+        return objective(expression.with_constants(values));
+    };
+    return optimize_constant_values(expression, of_values, options);
+}
+
+OptimizedExpression optimize_constant_values(const Expression& expression, const ConstantObjective& objective,
+                                             const ConstantOptimizationOptions& options) {
+    require(static_cast<bool>(objective), "Constant optimization needs an objective");
     require(options.max_evaluations >= 1, "Constant optimization needs at least one evaluation");
     require(std::isfinite(options.initial_step) && options.initial_step > 0 && std::isfinite(options.min_step) &&
                 options.min_step > 0,
@@ -20,7 +29,7 @@ OptimizedExpression optimize_constants(const Expression& expression,
 
     std::vector<double> values = expression.constants();
     Expression best_expression = expression;
-    double best = objective(expression);
+    double best = objective(values);
     std::size_t evaluations = 1;
     if (values.empty()) return {std::move(best_expression), best, evaluations};
 
@@ -32,7 +41,7 @@ OptimizedExpression optimize_constants(const Expression& expression,
                 if (!std::isfinite(value)) return infinity;
             }
             ++evaluations;
-            return objective(expression.with_constants(point));
+            return objective(point);
         };
         // Central differences; a coordinate whose neighbourhood is undefined gets a zero slope.
         const auto gradient = [&](const std::vector<double>& point, std::vector<double>& output) {
@@ -124,7 +133,7 @@ OptimizedExpression optimize_constants(const Expression& expression,
         auto trial = values;
         trial[i] = value;
         ++evaluations;
-        return objective(expression.with_constants(trial));
+        return objective(trial);
     };
     while (evaluations < options.max_evaluations) {
         bool active = false;

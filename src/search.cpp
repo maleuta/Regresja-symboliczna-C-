@@ -86,6 +86,8 @@ private:
     double score(const Island& island, const Candidate& member) const;
     Candidate evaluated(Expression expression);
     double train_loss(const Expression& expression);
+    double loss_of(std::span<const double> predictions) const;
+    OptimizedExpression optimize(const Expression& expression);
     Candidate optimized(Candidate child);
     std::size_t select_model(std::vector<Candidate>& front) const;
     std::vector<Candidate> all_members() const;
@@ -168,7 +170,7 @@ void Search::run_iteration(std::size_t iteration) {
         report_snapshot();
         return;
     }
-    hall_.refine(objective_, options_.optimization);
+    hall_.refine([this](const Expression& expression) { return optimize(expression); });
     ++statistics_.iterations;
     report_snapshot();
     if (target_reached()) stop(StopReason::target_loss);
@@ -295,27 +297,53 @@ Candidate Search::evaluated(Expression expression) {
 double Search::train_loss(const Expression& expression) {
     ++statistics_.loss_evaluations;
     try {
-        const auto predictions = shape_ ? evaluator_.predict(shape_->apply(expression)) : evaluator_.predict(expression);
-        if (!squared_error_) return mean_loss(predictions, train_.targets, loss_);
-        // Built-in MSE inline: the same arithmetic as mean_loss with the "mse" function, without
-        // a std::function call per row (predictions are finite, targets were validated).
-        double sum = 0;
-        for (std::size_t i = 0; i < predictions.size(); ++i) {
-            const double difference = predictions[i] - train_.targets[i];
-            sum += difference * difference;
-        }
-        const double mean = sum / static_cast<double>(predictions.size());
-        if (!std::isfinite(mean)) throw std::domain_error("Loss overflow");
-        return mean;
+        return loss_of(shape_ ? evaluator_.predict(shape_->apply(expression)) : evaluator_.predict(expression));
     } catch (const std::domain_error&) {
         ++statistics_.failed_evaluations;
         return infinity;
     }
 }
 
+// Training loss of finite predictions; domain_error when the loss overflows.
+double Search::loss_of(std::span<const double> predictions) const {
+    if (!squared_error_) return mean_loss(predictions, train_.targets, loss_);
+    // Built-in MSE inline: the same arithmetic as mean_loss with the "mse" function, without
+    // a std::function call per row (predictions are finite, targets were validated).
+    double sum = 0;
+    for (std::size_t i = 0; i < predictions.size(); ++i) {
+        const double difference = predictions[i] - train_.targets[i];
+        sum += difference * difference;
+    }
+    const double mean = sum / static_cast<double>(predictions.size());
+    if (!std::isfinite(mean)) throw std::domain_error("Loss overflow");
+    return mean;
+}
+
+// Constant optimization of one tree. The tree is compiled once and every trial only replaces
+// the constants (Evaluator::run), instead of building and compiling a new tree per trial: the
+// v3 profile spent about a fifth of the time copying trees. Admissibility depends on constant
+// values only through an exponent limit, and a template rewrites the tree, so these cases (and
+// inadmissible trees) keep the general objective; the losses are identical either way.
+OptimizedExpression Search::optimize(const Expression& expression) {
+    if (shape_ || options_.constraints.exponent || !variation_.admissible(expression)) {
+        return optimize_constants(expression, objective_, options_.optimization);
+    }
+    evaluator_.compile(expression);
+    const ConstantObjective objective = [this](std::span<const double> constants) {
+        ++statistics_.loss_evaluations;
+        try {
+            return loss_of(evaluator_.run(constants));
+        } catch (const std::domain_error&) {
+            ++statistics_.failed_evaluations;
+            return infinity;
+        }
+    };
+    return optimize_constant_values(expression, objective, options_.optimization);
+}
+
 // The child with optimized constants, if that lowers its loss.
 Candidate Search::optimized(Candidate child) {
-    auto result = optimize_constants(child.expression, objective_, options_.optimization);
+    auto result = optimize(child.expression);
     if (result.loss < child.train_loss) return {std::move(result.expression), result.loss, std::nullopt};
     return child;
 }

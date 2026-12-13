@@ -4,7 +4,9 @@
 #include "sr/search.hpp"
 #include "test_util.hpp"
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -184,6 +186,9 @@ void option_validation_tests() {
 }
 
 void predict_matches_evaluate_tests() {
+    // With scalar libm the column-wise evaluator runs exactly the arithmetic of evaluate().
+    const bool vector_math = sr::vector_math_enabled();
+    sr::use_vector_math(false);
     sr::SearchOptions options;
     options.unary_operators = {"sin", "cos", "square"};
     options.binary_operators = {"+", "-", "*", "/", "pow"};
@@ -208,6 +213,59 @@ void predict_matches_evaluate_tests() {
             check(expected_failure, "Only undefined arithmetic may fail: " + tree.to_string());
         }
     }
+    sr::use_vector_math(vector_math);
+}
+
+// Distance in units in the last place between two finite doubles of the same sign.
+std::uint64_t ulps(double a, double b) {
+    const auto x = std::bit_cast<std::int64_t>(a), y = std::bit_cast<std::int64_t>(b);
+    return x > y ? static_cast<std::uint64_t>(x - y) : static_cast<std::uint64_t>(y - x);
+}
+
+void vector_math_tests() {
+    // libmvec (when used) stays within 4 ulp of the scalar libm result on typical arguments.
+    sr::FunctionRegistry functions;
+    struct Case { sr::Operator op; double low, high; double (*exact)(double); };
+    const Case cases[] = {{sr::Operator::sin, -50, 50, [](double x) { return std::sin(x); }},
+                          {sr::Operator::cos, -50, 50, [](double x) { return std::cos(x); }},
+                          {sr::Operator::exp, -700, 700, [](double x) { return std::exp(x); }},
+                          {sr::Operator::log, 1e-300, 1e6, [](double x) { return std::log(x); }}};
+    for (const auto& c : cases) {
+        sr::Dataset data{{"x"}, {}, {}};
+        for (int i = 0; i < 4099; ++i) {  // not a multiple of four: the scalar tail runs too
+            data.inputs.push_back({c.low + (c.high - c.low) * i / 4098.0});
+            data.targets.push_back(0);
+        }
+        sr::Evaluator evaluator(functions, data);
+        const auto values = evaluator.predict(E::unary(c.op, E::variable("x")));
+        std::uint64_t worst = 0;
+        for (std::size_t r = 0; r < values.size(); ++r) {
+            const double exact = c.exact(data.inputs[r][0]);
+            worst = std::max(worst, std::abs(exact) < 1e-300 ? 0 : ulps(values[r], exact));
+        }
+        check(worst <= 4, std::string("Vector ") + std::string(sr::name(c.op)) + " within 4 ulp");
+    }
+    if (sr::vector_math_available()) {
+        sr::use_vector_math(false);
+        check(!sr::vector_math_enabled(), "Vector math can be switched off");
+        sr::use_vector_math(true);
+        check(sr::vector_math_enabled(), "Vector math can be switched on");
+    }
+
+    // compile + run with replaced constants equals predicting the tree with those constants.
+    const auto data = sr::generate_data(sr::physical_problems()[1], 16, 3);
+    sr::Evaluator evaluator(functions, data);
+    const auto tree = E::binary("+", E::binary("*", E::constant(2), E::variable(data.feature_names[0])),
+                                E::unary("cos", E::constant(0.5)));
+    const std::vector<double> replaced{-1.5, 3.0};
+    const auto expected = sr::predict(tree.with_constants(replaced), functions, data);
+    evaluator.compile(tree);
+    check(evaluator.constant_count() == 2, "Compiled constants are counted");
+    const auto values = evaluator.run(replaced);
+    check(std::vector<double>(values.begin(), values.end()) == expected, "Run with constants equals the rebuilt tree");
+    const auto own = evaluator.run();
+    check(std::vector<double>(own.begin(), own.end()) == sr::predict(tree, functions, data), "Run keeps own constants");
+    throws([&] { evaluator.run(std::vector<double>{1.0}); });
 }
 
 sr::SearchOptions constrained_options() {
@@ -322,7 +380,10 @@ void simplify_tests() {
     check(text(E::binary("*", E::constant(0), x)) == "0" && text(E::binary("/", x, E::constant(1))) == "x", "x * 0 and x / 1");
     check(text(E::binary("/", E::constant(1), E::constant(0))) == "/(1, 0)", "Undefined constants are not folded");
 
-    // Never larger, and equal values wherever the original is defined.
+    // Never larger, and equal values wherever the original is defined (scalar libm: a folded
+    // constant and a computed column then use the same function).
+    const bool vector_math = sr::vector_math_enabled();
+    sr::use_vector_math(false);
     sr::SearchOptions options;
     options.unary_operators = {"cos", "exp"};
     const auto data = spring(16, 9);
@@ -341,6 +402,7 @@ void simplify_tests() {
         }
     }
     check(changed > 0, "Random trees contain simplifiable parts");
+    sr::use_vector_math(vector_math);
 }
 
 void constant_optimization_tests() {
@@ -356,6 +418,15 @@ void constant_optimization_tests() {
     check(fitted.loss < 1e-18 && fitted.loss < mse(start), "The default optimizer fits a linear model");
     check(fitted.evaluations <= 200, "Evaluation budget");
     near(fitted.loss, mse(fitted.expression), 0);
+
+    // The objective of constant values (Evaluator::run, no tree per trial) gives the same result.
+    sr::Evaluator evaluator(functions, data);
+    evaluator.compile(start);
+    const auto by_values = sr::optimize_constant_values(start, [&](std::span<const double> constants) {
+        return sr::mean_loss(evaluator.run(constants), data.targets, functions.loss("mse"));
+    }, {.max_evaluations = 200});
+    check(by_values.expression == fitted.expression && by_values.loss == fitted.loss &&
+              by_values.evaluations == fitted.evaluations, "Both optimizer forms agree exactly");
 
     using Method = sr::ConstantOptimizationOptions::Method;
     const auto coordinate = sr::optimize_constants(start, mse, {.method = Method::coordinate, .max_evaluations = 200});
@@ -737,6 +808,7 @@ int main() {
         constraint_tests();
         option_validation_tests();
         predict_matches_evaluate_tests();
+        vector_math_tests();
         variation_property_tests();
         evaluator_reuse_tests();
         simplify_tests();

@@ -19,7 +19,8 @@ public:
 
     // Optimizes the constants of every entry whose constants have not converged yet. An entry
     // converges when a refinement no longer improves it; a newly recorded entry is refined again.
-    void refine(const std::function<double(const Expression&)>& objective, const ConstantOptimizationOptions& options);
+    // `optimize` returns the expression with optimized constants and its loss.
+    void refine(const std::function<OptimizedExpression(const Expression&)>& optimize);
 
     std::vector<Candidate> entries() const;       // ascending complexity
     std::vector<Candidate> pareto_front() const;  // ascending complexity, strictly decreasing train loss

@@ -4,6 +4,7 @@
 #include "sr/expression.hpp"
 #include <cstddef>
 #include <functional>
+#include <span>
 
 namespace sr {
 
@@ -34,5 +35,13 @@ struct OptimizedExpression {
 OptimizedExpression optimize_constants(const Expression& expression,
                                        const std::function<double(const Expression&)>& objective,
                                        const ConstantOptimizationOptions& options = {});
+
+// The same search with an objective of the constant values (in the order of
+// Expression::constants()), so that a caller can evaluate a trial without building a new tree
+// (see Evaluator::compile/run). Gives the same result as optimize_constants for an objective
+// equal to objective(expression.with_constants(values)).
+using ConstantObjective = std::function<double(std::span<const double>)>;
+OptimizedExpression optimize_constant_values(const Expression& expression, const ConstantObjective& objective,
+                                             const ConstantOptimizationOptions& options = {});
 
 } // namespace sr

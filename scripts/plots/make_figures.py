@@ -25,7 +25,9 @@ RESULTS = ROOT / "results"
 OUT = ROOT / "report" / "figures"
 
 # Results of the three iterations (v3 is the current version in results/benchmark, results/extended).
-VERSIONS = {"v1": RESULTS / "v1", "v2": RESULTS / "v2", "v3": RESULTS}
+VERSIONS = {"v1": RESULTS / "v1", "v2": RESULTS / "v2", "v3": RESULTS / "v3"}
+if (RESULTS / "extended" / "runs.csv").exists():  # iteration 4: the current results
+    VERSIONS["v4"] = RESULTS
 
 # Colours checked for colour-vision deficiencies: older C++ version, current C++, PySR.
 OLD, CPP, PYSR = "#84B9F3", "#1B64BE", "#F47230"
@@ -123,7 +125,7 @@ def legend_on_top(ax, columns):
 
 def save(fig, name):
     OUT.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUT / f"{name}.pdf")
+    fig.savefig(OUT / f"{name}.pdf", metadata={"CreationDate": None})  # reproducible files
     plt.close(fig)
     print(f"report/figures/{name}.pdf")
 
@@ -280,6 +282,151 @@ def figure_islands():
     save(fig, "islands_dev")
 
 
+# ---------------------------------------------------------------- flame graphs
+
+# Frame categories of the profile: the three bottlenecks found in v3 and the arithmetic itself.
+FLAME_CATEGORIES = [
+    ("arithmetic loops (+ − × /)", "#1B64BE", "white"),
+    ("inf/NaN check after each node", "#F47230", TEXT),
+    ("tree copy for each constant trial", "#00B894", TEXT),
+    ("math functions (cos, exp, sin, …)", "#F2A600", TEXT),
+]
+FLAME_OTHER = ("#E3E3E3", TEXT)
+# Frames kept in the drawing (perf names -> labels); the time of other frames goes to the parent.
+FLAME_FRAMES = {
+    "Search::run": "search (Search::run)",
+    "Search::cycle": "evolution cycle: tournament, offspring",
+    "optimize_constants": "constant optimization (BFGS)",
+    "HallOfFame::refine": "hall of fame refinement",
+    "Search::train_loss": "train_loss",
+    "Evaluator::predict": "Evaluator::predict",
+    "Evaluator::run": "Evaluator::run",
+    "require_finite": "require_finite: inf/NaN",
+    "Expression::with_constants": "with_constants: tree copy",
+    "malloc/free": "malloc/free",
+    "simplify": "simplify",
+    "Search::migrate": "migration",
+}
+ARITHMETIC = "loops + − × /"
+
+
+def flame_frames(stack):
+    """Keeps the meaningful frames of one folded stack, renamed for the drawing."""
+    kept, previous = [], None
+    for frame in stack.split(";"):
+        if frame in FLAME_FRAMES:
+            name = FLAME_FRAMES[frame]
+        elif "(libm" in frame or "libmvec" in frame:
+            name = frame
+        elif frame in ("Variation::violation", "Variation::admissible"):
+            name = "constraint check"
+        elif frame.startswith("Variation::"):
+            name = "mutation, crossover"
+        elif frame in ("lambda", "Evaluator::predict::lambda", "Evaluator::run::lambda") and \
+                previous in ("Evaluator::predict", "Evaluator::run"):
+            name = ARITHMETIC
+        else:
+            name = None
+        previous = frame
+        if name and (not kept or kept[-1] != name):
+            kept.append(name)
+    return kept
+
+
+def flame_category(path):
+    """Category index of a frame given its stack from the root, or None."""
+    name = path[-1]
+    if any(frame.startswith("with_constants") for frame in path):
+        return 2
+    if "(libm" in name or "libmvec" in name:
+        return 3
+    if name == "require_finite: inf/NaN":
+        return 1
+    if name == ARITHMETIC:
+        return 0
+    return None
+
+
+def read_folded(path):
+    tree = {"count": 0, "children": {}}
+    with path.open() as stream:
+        for line in stream:
+            stack, count = line.rstrip("\n").rsplit(" ", 1)
+            node = tree
+            node["count"] += int(count)
+            for frame in flame_frames(stack):
+                node = node["children"].setdefault(frame, {"count": 0, "children": {}})
+                node["count"] += int(count)
+    return tree
+
+
+def figure_flame(label, title):
+    """Flame graph turned on its side: each column is one level of calls (the root on the left,
+    callees to the right) and the height of a box is its share of CPU time, so the labels run
+    horizontally across the full column width."""
+    import textwrap
+
+    tree = read_folded(RESULTS / "profile" / f"{label}.folded")
+    total = tree["count"]
+    boxes = []
+
+    def collect(node, name, path, y, depth):
+        share = node["count"] / total
+        if share < 0.004:
+            return
+        boxes.append((name, path, y, share, depth))
+        child_y = y
+        for child_name, child in sorted(node["children"].items(), key=lambda item: -item[1]["count"]):
+            collect(child, child_name, path + [child_name], child_y, depth + 1)
+            child_y += child["count"] / total
+
+    y = 0.0
+    for name, child in sorted(tree["children"].items(), key=lambda item: -item[1]["count"]):
+        collect(child, name, [name], y, 0)
+        y += child["count"] / total
+    levels = max(depth for *_, depth in boxes) + 1
+
+    fig, ax = plt.subplots(figsize=(7.0, 4.6), layout="constrained")
+    line = 0.026  # share of the height taken by one line of text
+    column_chars = int(15.5 * 7.0 / levels)
+    for name, path, y, share, depth in boxes:
+        category = flame_category(path)
+        colour, ink = (FLAME_CATEGORIES[category][1], FLAME_CATEGORIES[category][2]) if category is not None \
+            else FLAME_OTHER
+        ax.add_patch(plt.Rectangle((depth, 1 - y - share), 0.97, share, facecolor=colour, edgecolor="white",
+                                   linewidth=0.8))
+        lines = max(int(share / line), 0)
+        if lines == 0:
+            continue
+        percent = f"{100 * share:.0f}%" if share >= 0.01 else f"{100 * share:.1f}%"
+        wrapped = textwrap.wrap(name, column_chars) or [name]
+        if lines >= len(wrapped) + 1:
+            text = "\n".join(wrapped + [percent])
+        elif lines >= len(wrapped):
+            text = "\n".join(wrapped[:-1] + [f"{wrapped[-1]}  {percent}"]) if len(wrapped[-1]) + len(percent) + 2 <= column_chars \
+                else "\n".join(wrapped)
+        else:
+            first = f"{name}  {percent}"
+            text = first if len(first) <= column_chars else name[: column_chars - 1] + "…"
+            if lines > 1 and len(wrapped) > 1:
+                text = "\n".join(wrapped[: lines - 1] + [wrapped[lines - 1][: column_chars - 1] + "…"])
+        ax.text(depth + 0.04, 1 - y - share / 2, text, va="center", ha="left", fontsize=6.3, color=ink,
+                linespacing=1.15)
+    ax.set_xlim(0, levels)
+    ax.set_ylim(0, 1)
+    ax.set_xticks([d + 0.485 for d in range(levels)], [f"level {d + 1}" for d in range(levels)])
+    ax.set_yticks([])
+    ax.tick_params(axis="both", colors=MUTED, labelsize=6.5)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_visible(False)
+    ax.set_xlabel(f"{title}: calls from left (caller) to right (callee); box height = share of CPU time "
+                  f"({total / 1000:.0f}k perf samples, 9 laws × 5 s)", fontsize=6.8)
+    handles = [plt.Rectangle((0, 0), 1, 1, facecolor=c) for _, c, _ in FLAME_CATEGORIES]
+    ax.legend(handles, [n for n, _, _ in FLAME_CATEGORIES], loc="lower left", bbox_to_anchor=(0, 1.0), ncols=2,
+              handlelength=1, handleheight=0.8, borderaxespad=0.2, columnspacing=1.2)
+    save(fig, f"flame_{label}")
+
+
 def main():
     for version in VERSIONS:
         figure_laws(version)
@@ -289,6 +436,7 @@ def main():
     figure_ecdf()
     figure_microbenchmark()
     figure_islands()
+    figure_flame("v3", "v3")
 
 
 if __name__ == "__main__":

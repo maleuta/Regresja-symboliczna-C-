@@ -1,9 +1,13 @@
 #include "sr/expression.hpp"
 
 #include <algorithm>
+#ifdef SR_HAVE_LIBMVEC
+#include <immintrin.h>
+#endif
 #include <cstdint>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <locale>
 #include <numeric>
 #include <set>
@@ -351,13 +355,79 @@ double apply_binary(Op op, double a, double b) {
     }
 }
 
+#ifdef SR_HAVE_LIBMVEC
+// glibc libmvec, AVX2 variants: four doubles per call, at most 4 ulp from the exact result
+// (scalar libm: below 1 ulp). Chosen at run time, so the program still runs without AVX2.
+extern "C" {
+__m256d _ZGVdN4v_cos(__m256d);
+__m256d _ZGVdN4v_sin(__m256d);
+__m256d _ZGVdN4v_exp(__m256d);
+__m256d _ZGVdN4v_log(__m256d);
+}
+
+template <__m256d (*vector)(__m256d), double (*scalar)(double)>
+__attribute__((target("avx2"))) void map_avx2(const double* in, double* out, std::size_t n) {
+    std::size_t i = 0;
+    for (; i + 4 <= n; i += 4) _mm256_storeu_pd(out + i, vector(_mm256_loadu_pd(in + i)));
+    for (; i < n; ++i) out[i] = scalar(in[i]);
+}
+
+#endif
+
+bool vector_math = vector_math_available();
+
+double scalar_sin(double x) { return std::sin(x); }
+double scalar_cos(double x) { return std::cos(x); }
+double scalar_exp(double x) { return std::exp(x); }
+double scalar_log(double x) { return std::log(x); }
+
+// One loop per built-in unary operator: the operator is chosen once per column, not per row.
+void map_unary(Op op, const double* in, double* out, std::size_t n) {
+#ifdef SR_HAVE_LIBMVEC
+    if (vector_math) {
+        switch (op) {
+        case Op::sine: return map_avx2<_ZGVdN4v_sin, scalar_sin>(in, out, n);
+        case Op::cosine: return map_avx2<_ZGVdN4v_cos, scalar_cos>(in, out, n);
+        case Op::exponential: return map_avx2<_ZGVdN4v_exp, scalar_exp>(in, out, n);
+        case Op::logarithm: return map_avx2<_ZGVdN4v_log, scalar_log>(in, out, n);
+        default: break;
+        }
+    }
+#endif
+    switch (op) {
+    case Op::sine: for (std::size_t i = 0; i < n; ++i) out[i] = std::sin(in[i]); return;
+    case Op::cosine: for (std::size_t i = 0; i < n; ++i) out[i] = std::cos(in[i]); return;
+    case Op::exponential: for (std::size_t i = 0; i < n; ++i) out[i] = std::exp(in[i]); return;
+    case Op::logarithm: for (std::size_t i = 0; i < n; ++i) out[i] = std::log(in[i]); return;
+    case Op::root: for (std::size_t i = 0; i < n; ++i) out[i] = std::sqrt(in[i]); return;
+    case Op::square: for (std::size_t i = 0; i < n; ++i) out[i] = in[i] * in[i]; return;
+    default: throw std::logic_error("Not a built-in unary operator");
+    }
+}
+
 void require_finite(std::span<const double> values) {
-    bool bad = false;
-    for (const double x : values) bad |= !(x - x == 0);  // false only for inf and NaN; vectorizes
+    // |x| <= DBL_MAX is false exactly for inf and NaN. Written with an int flag over a pointer,
+    // the loop is vectorized by GCC (the former bool/range-for form was not: see the v4 profile).
+    const double* data = values.data();
+    int bad = 0;
+    for (std::size_t i = 0; i < values.size(); ++i) bad |= !(std::abs(data[i]) <= std::numeric_limits<double>::max());
     if (bad) throw std::domain_error("Expression or loss produced a nonfinite value");
 }
 
 } // namespace
+
+bool vector_math_available() {
+#ifdef SR_HAVE_LIBMVEC
+    static const bool supported = __builtin_cpu_supports("avx2");
+    return supported;
+#else
+    return false;
+#endif
+}
+
+void use_vector_math(bool enabled) { vector_math = enabled && vector_math_available(); }
+
+bool vector_math_enabled() { return vector_math; }
 
 struct Evaluator::Node {
     Op op;
@@ -385,14 +455,21 @@ Evaluator::Evaluator(const FunctionRegistry& functions, const Dataset& dataset)
 Evaluator::~Evaluator() = default;
 
 std::span<const double> Evaluator::predict(const Expression& expression) {
+    compile(expression);
+    return run();
+}
+
+void Evaluator::compile(const Expression& expression) {
     // Compile to postfix with resolved names, so that unknown names fail before any arithmetic.
     program_.clear();
+    constant_count_ = 0;
     const auto compile_node = [&](auto&& self, const Expression& node) -> void {
         for (const auto& child : node.children()) self(self, child);
         Node instruction{Op::constant};
         switch (node.kind()) {
         case Expression::Kind::constant:
             instruction.value = node.value();
+            ++constant_count_;
             break;
         case Expression::Kind::variable: {
             const auto found = std::find(names_.begin(), names_.end(), node.name());
@@ -413,6 +490,16 @@ std::span<const double> Evaluator::predict(const Expression& expression) {
         program_.push_back(instruction);
     };
     compile_node(compile_node, expression);
+}
+
+std::span<const double> Evaluator::run() { return run({}); }
+
+std::span<const double> Evaluator::run(std::span<const double> constants) {
+    const bool replace = !constants.empty();
+    if (replace && constants.size() != constant_count_) {
+        throw std::invalid_argument("Evaluator::run expects one value per constant");
+    }
+    std::size_t next_constant = 0;
 
     // All buffers are free at the start, also after an evaluation that threw midway.
     free_.resize(buffers_.size());
@@ -434,7 +521,7 @@ std::span<const double> Evaluator::predict(const Expression& expression) {
     for (const auto& node : program_) {
         switch (node.op) {
         case Op::constant:
-            stack.push_back({nullptr, node.value});
+            stack.push_back({nullptr, replace ? constants[next_constant++] : node.value});
             continue;
         case Op::variable:
             stack.push_back({columns_[node.variable].data()});
@@ -456,10 +543,10 @@ std::span<const double> Evaluator::predict(const Expression& expression) {
             const auto target = argument.buffer != SIZE_MAX ? argument.buffer : acquire();
             auto& out = buffers_[target];
             const double* in = argument.data;
-            switch (node.op) {
-            case Op::square: for (std::size_t i = 0; i < rows_; ++i) out[i] = in[i] * in[i]; break;
-            case Op::custom_unary: for (std::size_t i = 0; i < rows_; ++i) out[i] = (*node.unary)(in[i]); break;
-            default: for (std::size_t i = 0; i < rows_; ++i) out[i] = apply_unary(node.op, in[i]); break;
+            if (node.op == Op::custom_unary) {
+                for (std::size_t i = 0; i < rows_; ++i) out[i] = (*node.unary)(in[i]);
+            } else {
+                map_unary(node.op, in, out.data(), rows_);
             }
             require_finite(out);
             stack.push_back({out.data(), 0, target});

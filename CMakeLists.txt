@@ -20,6 +20,29 @@ add_library(sr
     src/options.cpp src/variation.cpp src/optimize.cpp src/simplify.cpp src/expression_template.cpp src/hall_of_fame.cpp
     src/search.cpp)
 target_include_directories(sr PUBLIC include)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    # errno is never read; without it std::sqrt is a plain instruction and its loop vectorizes.
+    target_compile_options(sr PRIVATE -fno-math-errno)
+endif()
+
+# Vector math (iteration 4): glibc libmvec computes cos/sin/exp/log of four doubles per call
+# with AVX2. Used only when the library links here and, at run time, only on CPUs with AVX2;
+# otherwise the scalar libm functions are used.
+option(SR_VECTOR_MATH "Use glibc libmvec for cos, sin, exp and log" ON)
+if(SR_VECTOR_MATH AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_LIBRARIES mvec)
+    check_cxx_source_compiles("
+        #include <immintrin.h>
+        extern \"C\" __m256d _ZGVdN4v_cos(__m256d);
+        __attribute__((target(\"avx2\"))) int main() { return (int)_mm256_cvtsd_f64(_ZGVdN4v_cos(_mm256_set1_pd(0))); }"
+        SR_HAVE_LIBMVEC)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if(SR_HAVE_LIBMVEC)
+        target_compile_definitions(sr PRIVATE SR_HAVE_LIBMVEC)
+        target_link_libraries(sr PUBLIC mvec)
+    endif()
+endif()
 
 # Benchmark tooling on top of the core: plan, C++ runs, scoring and reports.
 add_library(sr_benchmark_tools

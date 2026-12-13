@@ -87,7 +87,15 @@ public:
     ~Evaluator();
     Evaluator(const Evaluator&) = delete;
     Evaluator& operator=(const Evaluator&) = delete;
+    // predict = compile + run. compile() resolves names once; run() evaluates the compiled
+    // expression with its own constants or with replacements in the order of
+    // Expression::constants() (leaves keep their left-to-right order in the compiled program),
+    // which is how constant optimization tries many values without copying the tree.
     std::span<const double> predict(const Expression& expression);
+    void compile(const Expression& expression);
+    std::span<const double> run();
+    std::span<const double> run(std::span<const double> constants);
+    std::size_t constant_count() const { return constant_count_; }
     std::size_t rows() const { return rows_; }
 
     struct Value;  // a computed column or a scalar
@@ -99,11 +107,19 @@ private:
     std::vector<std::vector<double>> columns_;
     std::size_t rows_;
     std::vector<Node> program_;
+    std::size_t constant_count_ = 0;
     std::vector<std::vector<double>> buffers_;  // reused column buffers
     std::vector<std::size_t> free_;             // indices of unused buffers
     std::vector<Value> stack_;
     std::vector<double> result_;
 };
+
+// Evaluator computes sin, cos, exp and log with glibc libmvec (four doubles per AVX2 call, at
+// most 4 ulp from the exact value) when it is available and the CPU has AVX2; otherwise, and
+// after use_vector_math(false), with the scalar libm functions, exactly like evaluate().
+bool vector_math_available();
+void use_vector_math(bool enabled);
+bool vector_math_enabled();
 
 // Invalid inputs/operators throw invalid_argument; nonfinite arithmetic throws domain_error.
 double evaluate(const Expression& expression, const FunctionRegistry& functions,
