@@ -300,6 +300,18 @@ oraz `results/benchmark` i `results/extended` (v3). Opis i dyskusja: raport i sl
 Czasy porównujemy tylko w obrębie jednej serii, bo laptop zwalnia przy długim pełnym
 obciążeniu.
 
+### Wykresy
+
+Wykresy raportu i slajdów to te same pliki PDF w `report/figures/`. Rysuje je matplotlib
+w osobnym środowisku (nie w środowisku PySR) z wyników w `results/`: `runs.csv`, `ecdf.csv`,
+`head_to_head.csv`, mikropomiary oraz `results/dev/` z doboru ustawień.
+
+```sh
+UV_CACHE_DIR=.cache/uv uv venv --python 3.12 .venv-plots
+UV_CACHE_DIR=.cache/uv uv pip sync --python .venv-plots/bin/python scripts/plots/requirements.lock
+.venv-plots/bin/python scripts/plots/make_figures.py
+```
+
 ### Odtworzenie wyników
 
 ```sh

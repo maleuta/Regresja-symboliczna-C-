@@ -8,8 +8,8 @@
 % Lokalnie z katalogu głównego repozytorium (motyw AGH v2.0 leży obok: beamerthemeAGH.sty,
 % beamercolorthemeAGH.sty, źródło beamerthemeAGH.dtx; bez nich użyty zostanie motyw Madrid):
 %   XDG_CACHE_HOME="$PWD/.cache" .tools/tectonic/tectonic --untrusted -o artifacts/presentation presentation/slides_14_12.tex
-% Dane wykresów pochodzą z results/{v1,v2,benchmark,extended}/summary.md, ecdf.csv i microbenchmark_*.csv
-% i są osadzone w pliku — wystarczy sam plik .tex w projekcie z beamerthemeAGH.
+% Wykresy to pliki PDF z report/figures/ (te same co w raporcie), rysowane przez
+% scripts/plots/make_figures.py z wyników w results/. Ścieżka graficzna wskazuje na report/figures.
 \documentclass[
   polish,
   aspectratio=169,
@@ -34,6 +34,7 @@
 \usepackage{xcolor}
 \usepackage{array}
 \usepackage{multirow}
+\graphicspath{{../report/}{report/}}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
 \pgfplotsset{compat=1.18}
 
@@ -274,14 +275,7 @@
       pojedynki \textbf{37 : 92} \\ {\color{textsec}($p = 10^{-6}$: to nie przypadek)}\par}
     \end{column}
     \begin{column}{0.62\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[lawbars]
-          \addplot[series=ccpp, bar shift=2.5pt] coordinates {(14,gaz) (8,soczewka) (13,energia) (15,Coulomb) (14,zasięg) (5,relat.) (14,Gauss) (6,tłumione) (12,rezonans)};
-          \addlegendentry{C++ v1}
-          \addplot[series=cpysr, bar shift=-2.5pt] coordinates {(15,gaz) (15,soczewka) (14,energia) (15,Coulomb) (13,zasięg) (8,relat.) (15,Gauss) (14,tłumione) (13,rezonans)};
-          \addlegendentry{PySR}
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/laws_v1.pdf}
     \end{column}
   \end{columns}
 \end{frame}
@@ -461,22 +455,7 @@
 \begin{frame}{Iteracja 2: o ile szybciej liczymy wzory}
   \begin{columns}[c]
     \begin{column}{0.55\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[clean, xbar, width=0.7\linewidth, height=5.4cm, xmin=0, xmax=40, bar width=5pt,
-            xmajorgrids, xlabel={ns na wiersz danych (mniej = szybciej)},
-            symbolic y coords={oscylator,rzut,sprężyna}, ytick=data, enlarge y limits=0.25,
-            y tick label style={font=\scriptsize, color=aghdark},
-            nodes near coords, nodes near coords align={horizontal},
-            every node near coord/.append style={font=\tiny, color=textsec, /pgf/number format/use comma,
-              /pgf/number format/fixed, /pgf/number format/precision=1}]
-          \addplot[series=cold, bar shift=6pt] coordinates {(11.9,sprężyna) (19.5,rzut) (34.1,oscylator)};
-          \addlegendentry{C++ v1}
-          \addplot[series=ccpp, bar shift=0pt] coordinates {(1.6,sprężyna) (3.8,rzut) (15.2,oscylator)};
-          \addlegendentry{C++ v2}
-          \addplot[series=cpysr, bar shift=-6pt] coordinates {(3.5,sprężyna) (6.6,rzut) (11.5,oscylator)};
-          \addlegendentry{PySR (Julia)}
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/microbenchmark.pdf}
     \end{column}
     \begin{column}{0.42\textwidth}
       \textbf{Efekt liczenia kolumnami}\par\medskip
@@ -533,14 +512,7 @@
       {\footnotesize\color{aghred} Rezonans spadł z 12 na 5: wynik zależy od szczęścia jednej populacji\par}
     \end{column}
     \begin{column}{0.62\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[lawbars]
-          \addplot[series=ccpp, bar shift=2.5pt] coordinates {(14,gaz) (15,soczewka) (15,energia) (15,Coulomb) (15,zasięg) (11,relat.) (15,Gauss) (8,tłumione) (5,rezonans)};
-          \addlegendentry{C++ v2}
-          \addplot[series=cpysr, bar shift=-2.5pt] coordinates {(15,gaz) (15,soczewka) (14,energia) (15,Coulomb) (13,zasięg) (7,relat.) (15,Gauss) (14,tłumione) (13,rezonans)};
-          \addlegendentry{PySR}
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/laws_v2.pdf}
     \end{column}
   \end{columns}
 \end{frame}
@@ -587,16 +559,7 @@
 \begin{frame}{Iteracja 3: ile wysp?}
   \begin{columns}[c]
     \begin{column}{0.50\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[clean, xbar, width=0.72\linewidth, height=4.2cm, xmin=0, xmax=170, bar width=9pt,
-            xmajorgrids, xtick={0,50,100,150}, xlabel={odtworzono z 162 (dane dev.)},
-            symbolic y coords={8 wysp $\times$ 32,4 wyspy $\times$ 32,1 populacja $\times$ 64}, ytick=data,
-            enlarge y limits=0.3, y tick label style={font=\scriptsize, color=aghdark},
-            nodes near coords, nodes near coords align={horizontal},
-            every node near coord/.append style={font=\scriptsize, color=aghdark}]
-          \addplot[series=ccpp] coordinates {(116,1 populacja $\times$ 64) (145,4 wyspy $\times$ 32) (144,8 wysp $\times$ 32)};
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/islands_dev.pdf}
     \end{column}
     \begin{column}{0.47\textwidth}
       \textbf{Ten sam czas, inny podział populacji}\par\smallskip
@@ -624,14 +587,7 @@
       {\footnotesize\color{textsec} pojedynki 13 : 4 dla C++\par}
     \end{column}
     \begin{column}{0.62\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[lawbars]
-          \addplot[series=ccpp, bar shift=2.5pt] coordinates {(14,gaz) (15,soczewka) (15,energia) (15,Coulomb) (15,zasięg) (13,relat.) (15,Gauss) (12,tłumione) (12,rezonans)};
-          \addlegendentry{C++ v3}
-          \addplot[series=cpysr, bar shift=-2.5pt] coordinates {(15,gaz) (15,soczewka) (14,energia) (15,Coulomb) (13,zasięg) (9,relat.) (15,Gauss) (14,tłumione) (13,rezonans)};
-          \addlegendentry{PySR}
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/laws_v3.pdf}
     \end{column}
   \end{columns}
 \end{frame}
@@ -642,35 +598,11 @@
   \begin{columns}[T]
     \begin{column}{0.47\textwidth}
       \centering{\small\textbf{Odtworzone trudniejsze prawa (z 135)}}\par\smallskip
-      \begin{tikzpicture}
-        \begin{axis}[clean, ybar, width=\linewidth, height=5.2cm, ymin=90, ymax=135, bar width=16pt,
-            ymajorgrids, ytick={90,100,110,120,130}, symbolic x coords={C++ v1,C++ v2,C++ v3},
-            xtick=data, enlarge x limits=0.25, x tick label style={font=\scriptsize, color=aghdark},
-            nodes near coords, every node near coord/.append style={font=\scriptsize, color=aghdark}]
-          \addplot[series=ccpp] coordinates {(C++ v1,101) (C++ v2,113) (C++ v3,126)};
-          \draw[cpysr, thick, dashed] (rel axis cs:0,0.733) -- (rel axis cs:1,0.733)
-            node[pos=0.02, above right, font=\scriptsize, text=aghdark] {PySR: 121--123};
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/iterations_recovered.pdf}
     \end{column}
     \begin{column}{0.50\textwidth}
       \centering{\small\textbf{Pojedynki z PySR (135 zadań)}}\par\smallskip
-      \begin{tikzpicture}
-        \begin{axis}[clean, xbar stacked, width=\linewidth, height=4.6cm, xmin=0, xmax=135, bar width=11pt,
-            xmajorgrids, xtick={0,45,90,135}, symbolic y coords={v3,v2,v1}, ytick=data,
-            enlarge y limits=0.3, y tick label style={font=\scriptsize, color=aghdark},
-            xlabel={liczba pojedynków},
-            nodes near coords, nodes near coords align={center},
-            every node near coord/.append style={font=\scriptsize, color=white}]
-          \addplot[series=ccpp] coordinates {(37,v1) (67,v2) (92,v3)};
-          \addlegendentry{wygrywa C++}
-          \addplot[series=gridline!70!black, every node near coord/.append style={opacity=0}] coordinates {(6,v1) (10,v2) (7,v3)};
-          \addlegendentry{remis}
-          \addplot[series=cpysr] coordinates {(92,v1) (58,v2) (36,v3)};
-          \addlegendentry{wygrywa PySR}
-        \end{axis}
-      \end{tikzpicture}\par
-      {\scriptsize\color{textsec} v1: PySR lepszy ($p=10^{-6}$) \quad v2: remis ($p=0{,}47$) \quad v3: C++ lepszy ($p=8\cdot10^{-7}$)\par}
+      \includegraphics[width=\linewidth]{figures/iterations_duels.pdf}\par
     \end{column}
   \end{columns}
 \end{frame}
@@ -679,15 +611,7 @@
 \begin{frame}{Gdzie który system jest szybszy (v3)}
   \begin{columns}[c]
     \begin{column}{0.60\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[lawbars, xmode=log, log origin=infty, xmin=0.1, xmax=30, xtick={0.1,1,10}, xticklabels={0{,}1\,s,1\,s,10\,s},
-            xlabel={mediana czasu do celu (krótszy = lepiej)}]
-          \addplot[series=ccpp, bar shift=2.5pt] coordinates {(0.204,gaz) (0.589,soczewka) (2.677,energia) (0.340,Coulomb) (3.754,zasięg) (8.495,relat.) (1.179,Gauss) (7.360,tłumione) (10.18,rezonans)};
-          \addlegendentry{C++ v3}
-          \addplot[series=cpysr, bar shift=-2.5pt] coordinates {(1.267,gaz) (0.699,soczewka) (6.375,energia) (1.118,Coulomb) (10.62,zasięg) (14.69,relat.) (1.052,Gauss) (17.49,tłumione) (6.796,rezonans)};
-          \addlegendentry{PySR}
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/time_per_law_v3.pdf}
     \end{column}
     \begin{column}{0.37\textwidth}
       \begin{itemize}\footnotesize\setlength{\itemsep}{4pt}
@@ -705,17 +629,7 @@
 \begin{frame}{Jak szybko: ile zadań rozwiązanych po $t$ sekundach (v3)}
   \begin{columns}[c]
     \begin{column}{0.60\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[clean, width=\linewidth, height=6cm, xmode=log, xmin=0.01, xmax=60, ymin=0, ymax=100,
-            xmajorgrids, ymajorgrids, xtick={0.01,0.1,1,10,60}, xticklabels={0{,}01\,s,0{,}1\,s,1\,s,10\,s,60\,s},
-            ylabel={rozwiązane zadania [\%]}, xlabel={czas od startu},
-            linelegend]
-          \addplot[const plot, ccpp, line width=1.6pt] coordinates {(0.005,0) (0.01731,0.74) (0.04375,1.48) (0.05461,2.22) (0.07863,2.96) (0.09397,3.70) (0.1022,4.44) (0.1199,5.19) (0.1219,5.93) (0.1228,6.67) (0.1254,7.41) (0.1505,8.15) (0.1606,8.89) (0.1708,9.63) (0.1712,10.37) (0.1885,11.11) (0.2192,11.85) (0.2347,12.59) (0.2353,13.33) (0.2398,14.07) (0.2479,14.81) (0.2676,15.56) (0.2704,16.30) (0.273,17.04) (0.2909,17.78) (0.2955,18.52) (0.3113,19.26) (0.3388,20.00) (0.3405,20.74) (0.3706,21.48) (0.3822,22.22) (0.4398,22.96) (0.4555,23.70) (0.4571,24.44) (0.4993,25.19) (0.5435,25.93) (0.5894,26.67) (0.6057,27.41) (0.6486,28.15) (0.6558,28.89) (0.7062,29.63) (0.7863,30.37) (0.8024,31.11) (0.8859,31.85) (0.9509,32.59) (0.9924,33.33) (1.053,34.07) (1.065,34.81) (1.126,35.56) (1.13,36.30) (1.152,37.04) (1.179,37.78) (1.24,38.52) (1.271,39.26) (1.315,40.00) (1.335,40.74) (1.377,41.48) (1.506,42.22) (1.51,42.96) (1.607,43.70) (1.623,44.44) (1.671,45.19) (1.709,45.93) (1.834,46.67) (1.871,47.41) (1.892,48.15) (1.901,48.89) (1.924,49.63) (2.033,50.37) (2.106,51.11) (2.179,51.85) (2.238,52.59) (2.258,53.33) (2.639,54.07) (2.677,54.81) (2.761,55.56) (2.816,56.30) (2.915,57.04) (3.085,57.78) (3.225,58.52) (3.331,59.26) (3.438,60.00) (3.655,60.74) (3.674,61.48) (3.754,62.22) (3.981,62.96) (4.185,63.70) (4.816,64.44) (5.047,65.19) (5.129,65.93) (5.727,66.67) (6.042,67.41) (6.231,68.15) (6.512,68.89) (6.573,69.63) (6.914,70.37) (6.945,71.11) (7.285,71.85) (7.436,72.59) (8.042,73.33) (8.193,74.07) (8.257,74.81) (8.607,75.56) (8.733,76.30) (8.967,77.04) (9.334,77.78) (9.87,78.52) (10.49,79.26) (11.12,80.00) (12.18,80.74) (12.93,81.48) (13.02,82.22) (14.42,82.96) (15.9,83.70) (16.81,84.44) (19.3,85.19) (19.83,85.93) (21.84,86.67) (24.56,87.41) (25.69,88.15) (32.93,88.89) (34.05,89.63) (42.29,90.37) (45.72,91.11) (46.9,91.85) (52.83,92.59) (60,92.59)};
-          \addlegendentry{C++ v3}
-          \addplot[const plot, cpysr, line width=1.6pt] coordinates {(0.005,0) (0.5364,0.74) (0.6001,1.48) (0.611,2.22) (0.6156,2.96) (0.6281,3.70) (0.6386,4.44) (0.6444,5.19) (0.6459,5.93) (0.6574,6.67) (0.6581,7.41) (0.6621,8.15) (0.6935,8.89) (0.6987,9.63) (0.7042,10.37) (0.7281,11.11) (0.7317,11.85) (0.7422,12.59) (0.7564,13.33) (0.7848,14.07) (0.7858,14.81) (0.8166,15.56) (0.8211,16.30) (0.8559,17.04) (0.8734,17.78) (0.8791,18.52) (0.9152,19.26) (0.9436,20.00) (0.9787,20.74) (1.019,21.48) (1.035,22.22) (1.037,22.96) (1.049,23.70) (1.052,24.44) (1.061,25.19) (1.065,25.93) (1.097,26.67) (1.118,27.41) (1.123,28.15) (1.141,28.89) (1.147,29.63) (1.152,30.37) (1.161,31.11) (1.176,31.85) (1.194,32.59) (1.211,33.33) (1.216,34.07) (1.235,34.81) (1.267,35.56) (1.279,36.30) (1.299,37.04) (1.406,37.78) (1.536,38.52) (1.538,39.26) (1.596,40.00) (1.598,40.74) (1.634,41.48) (1.655,42.22) (1.668,42.96) (1.743,43.70) (1.875,44.44) (1.899,45.19) (1.913,45.93) (2.14,46.67) (2.345,47.41) (2.693,48.15) (3.046,48.89) (3.346,49.63) (3.435,50.37) (4.275,51.11) (4.276,51.85) (4.814,52.59) (5.246,53.33) (5.746,54.07) (5.886,54.81) (5.898,55.56) (6.47,56.30) (6.491,57.04) (6.741,57.78) (6.796,58.52) (6.853,59.26) (7.249,60.00) (7.252,60.74) (7.42,61.48) (8.552,62.22) (8.57,62.96) (8.838,63.70) (9.325,64.44) (9.333,65.19) (9.373,65.93) (9.428,66.67) (9.481,67.41) (9.611,68.15) (9.772,68.89) (9.956,69.63) (10.29,70.37) (10.62,71.11) (10.69,71.85) (11.31,72.59) (11.91,73.33) (11.98,74.07) (12.43,74.81) (13.2,75.56) (13.91,76.30) (14.69,77.04) (15.45,77.78) (15.84,78.52) (16.03,79.26) (16.92,80.00) (19.14,80.74) (20.89,81.48) (21.86,82.22) (22.08,82.96) (22.45,83.70) (24,84.44) (24.08,85.19) (27.72,85.93) (30.23,86.67) (34.7,87.41) (35.29,88.15) (45.63,88.89) (49.38,89.63) (52.01,90.37) (55.91,91.11) (60,91.11)};
-          \addlegendentry{PySR}
-        \end{axis}
-      \end{tikzpicture}
+      \includegraphics[width=\linewidth]{figures/ecdf_v3.pdf}
     \end{column}
     \begin{column}{0.37\textwidth}
       \textbf{Jak czytać:} punkt na krzywej mówi, jaki odsetek ze 135 zadań system rozwiązał w~ciągu danego czasu.\par\medskip

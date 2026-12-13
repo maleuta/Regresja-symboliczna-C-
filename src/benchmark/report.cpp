@@ -242,6 +242,18 @@ std::pair<std::string, std::string> head_to_head_tables(const std::vector<Score>
     return {markdown.str(), table.str()};
 }
 
+// Paired comparison per noise level as CSV, for plots.
+void write_head_to_head_csv(const std::vector<Score>& scores, const fs::path& path) {
+    const auto result = head_to_head(scores);
+    auto output = text::open_output(path);
+    output << "noise,pairs,cpp_wins,pysr_wins,ties,cpp_wins_by_recovery,pysr_wins_by_recovery,p\n";
+    for (const auto& key : result.keys) {
+        const auto& t = result.tallies.contains(key) ? result.tallies.at(key) : Tally{};
+        output << key << ',' << t.pairs << ',' << t.cpp << ',' << t.pysr << ',' << t.ties << ',' << t.cpp_quality << ','
+               << t.pysr_quality << ',' << format(sign_test(t.cpp, t.pysr), 6) << '\n';
+    }
+}
+
 std::string microbenchmark_section(const fs::path& results) {
     if (!fs::exists(results / "microbenchmark_cpp.csv")) return "";
     std::ostringstream markdown;
@@ -266,6 +278,7 @@ std::string write_reports(const std::vector<PlanRow>& plan, const std::vector<Sc
     const auto [per_law, problems_table] = law_tables(plan, scores);
     const auto [pairs, pairs_table] = head_to_head_tables(scores);
     write_ecdf(scores, results / "ecdf.csv");
+    write_head_to_head_csv(scores, results / "head_to_head.csv");
     text::open_output(results / "summary.md") << summary << per_law << pairs << all_runs << microbenchmark_section(results);
     if (tex) {
         text::open_output(*tex / "results_table.tex") << results_table;

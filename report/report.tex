@@ -7,7 +7,9 @@
 \setmonofont{lmmono10-regular.otf}
 \usepackage[polish]{babel}
 \usepackage[margin=2.5cm]{geometry}
-\usepackage{amsmath,booktabs,hyperref,array}
+\usepackage{amsmath,booktabs,hyperref,array,graphicx}
+\usepackage[section]{placeins}
+\graphicspath{{figures/}{report/figures/}}
 \emergencystretch=3em
 \title{Regresja symboliczna w C++23\\i jej porównanie z PySR}
 \author{Studio projektowe 1}
@@ -406,6 +408,19 @@ w którym oba systemy działały jednocześnie.}
 \label{tab:iterations}
 \end{table}
 
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{iterations_recovered.pdf}\\[-1mm]{\small (a) odtworzone zależności}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{iterations_duels.pdf}\\[-1mm]{\small (b) porównania parami}
+\end{minipage}
+\caption{Trzy iteracje na tle PySR w zestawie rozszerzonym: (a) liczba odtworzonych zależności
+(pas: wyniki PySR z trzech pomiarów), (b) porównania parami z wynikiem testu znaków.}
+\label{fig:iterations}
+\end{figure}
+
 \paragraph{Iteracja 1.} W zestawie podstawowym oba systemy odtworzyły wszystkie
 zależności ze wzorami o minimalnej złożoności (5, 7 i 8 węzłów). W zestawie rozszerzonym
 PySR był wyraźnie lepszy: 122 wobec 101 odtworzonych zależności i 92 do 37 porównań
@@ -423,13 +438,49 @@ remis. Najbardziej poprawiła się soczewka (8 $\to$ 15) i masa relatywistyczna
 (5 $\to$ 11). Rezonans spadł jednak z 12 do 5: powtórzenie na danych deweloperskich
 (11 z 15) pokazało, że to rozrzut pojedynczej populacji, a nie systematyczny błąd.
 
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{laws_v1.pdf}\\[-1mm]{\small (a) iteracja 1}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{laws_v2.pdf}\\[-1mm]{\small (b) iteracja 2}
+\end{minipage}
+\caption{Odtworzone zależności zestawu rozszerzonego (z 15 uruchomień każdej) w iteracjach 1 i 2
+na tle PySR mierzonego w tej samej serii.}
+\label{fig:laws12}
+\end{figure}
+
 \paragraph{Iteracja 3.} Model wysp (przyczyna 4) na danych deweloperskich zwiększył
-liczbę odtworzonych zależności ze 116 do 145 na 162 (8 wysp: 144). Na zadaniach
+liczbę odtworzonych zależności ze 116 do 145 na 162 (8 wysp: 144; rysunek~\ref{fig:islands}). Na zadaniach
 testowych C++ odtworzył 126 ze 135 zależności wobec 123 dla PySR i wygrał 92 do 36
 porównań parami, przy każdym poziomie szumu (33:10, 30:14, 29:12). C++ osiągał próg
 szybciej dla siedmiu z dziewięciu zależności (tabela~\ref{tab:laws}); PySR był
 szybszy dla rozkładu Gaussa i rezonansu oraz częściej odtwarzał drgania tłumione
-(14 wobec 12) i rezonans (13 wobec 12).
+(14 wobec 12) i rezonans (13 wobec 12). Rysunek~\ref{fig:speed}b pokazuje, jaki odsetek
+zadań każdy system rozwiązał po danym czasie: C++ zaczyna rozwiązywać zadania po
+setnych częściach sekundy, PySR po około 0,5\,s, i krzywa C++ pozostaje powyżej krzywej
+PySR do końca budżetu (93\% wobec 91\%).
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{laws_v3.pdf}\\[-1mm]{\small (a) odtworzone zależności}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{time_per_law_v3.pdf}\\[-1mm]{\small (b) czas do celu}
+\end{minipage}
+\caption{Iteracja 3, zestaw rozszerzony: (a) odtworzone zależności, (b) mediana czasu do celu
+(oś logarytmiczna, tylko uruchomienia, które odtworzyły zależność).}
+\label{fig:laws3}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.49\textwidth]{islands_dev.pdf}
+\caption{Dobór liczby wysp na danych deweloperskich (162 uruchomienia po 15\,s na konfigurację).}
+\label{fig:islands}
+\end{figure}
 
 \begin{table}[ht]
 \centering\small
@@ -457,25 +508,25 @@ mediany czasu do celu i złożoności.}
 \label{tab:pairs}
 \end{table}
 
-\subsection{Mikropomiar obliczania wyrażeń}
-Tabela~\ref{tab:micro} porównuje czas obliczenia prawdziwych wzorów na 256 wierszach.
+\subsection{Mikropomiar obliczania wyrażeń i szybkość wyszukiwania}
+Rysunek~\ref{fig:speed}a porównuje czas obliczenia prawdziwych wzorów na 256 wierszach.
 Obliczanie kolumnami przyspieszyło implementację C++ 2--7-krotnie; dla wzorów
 z $+,-,\times,/$ jest ona szybsza od SymbolicRegression.jl, a dla wzoru z $\cos$,
 w którym dominuje czas samej funkcji, nieco wolniejsza.
-\begin{table}[ht]
-\centering\small
-\begin{tabular}{lccc}
-\toprule
-Wzór (liczba węzłów) & C++ v1 & C++ v2/v3 & PySR \\
-\midrule
-Sprężyna (5) & 11,9 & 1,6 & 3,5 \\
-Ruch pionowy (9) & 19,5 & 3,8 & 6,6 \\
-Oscylator (8) & 34,1 & 15,2 & 11,5 \\
-\bottomrule
-\end{tabular}
-\caption{Czas obliczenia wyrażenia [ns na wiersz]; jeden rdzeń, co najmniej 2\,s na wzór.}
-\label{tab:micro}
-\end{table}
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{microbenchmark.pdf}\\[-1mm]{\small (a) obliczanie wyrażeń}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{ecdf_v3.pdf}\\[-1mm]{\small (b) rozwiązane zadania w czasie}
+\end{minipage}
+\caption{(a) Czas obliczenia wyrażenia w nanosekundach na wiersz danych (jeden rdzeń, co najmniej
+2\,s na wzór). (b) Iteracja 3: odsetek ze 135 zadań zestawu rozszerzonego rozwiązanych po
+danym czasie od startu wyszukiwania.}
+\label{fig:speed}
+\end{figure}
 
 \section{Dyskusja i ograniczenia}
 Zestaw podstawowy okazał się zbyt łatwy, by rozróżnić systemy: oba odtwarzają wszystkie
@@ -535,7 +586,9 @@ wykonuje mikropomiar i 36 uruchomień, a następnie \texttt{sr\_benchmark compar
 które tworzy \texttt{runs.csv}, \texttt{summary.md} oraz tabele
 \texttt{report/generated/*.tex} wczytywane przez ten raport. Zmienne
 \texttt{BUDGET}, \texttt{SEEDS} i \texttt{CPU} pozwalają zmienić budżet, ziarna
-i rdzeń. Pojedyncze uruchomienie można powtórzyć poleceniem
+i rdzeń. Wykresy (\texttt{report/figures/}) rysuje skrypt \texttt{scripts/plots/make\_figures.py}
+(matplotlib w osobnym środowisku \texttt{.venv-plots}) z zapisanych wyników; te same pliki
+wykorzystuje prezentacja. Pojedyncze uruchomienie można powtórzyć poleceniem
 \texttt{sr\_benchmark search PLAN DANE WYJŚCIE --only spring\_clean\_s0} lub
 \texttt{run\_pysr.py --plan PLAN --only spring\_clean\_s0}. Wyniki C++ są
 deterministyczne dla danego ziarna jedynie bez limitu czasu; przy budżecie

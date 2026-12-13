@@ -1,0 +1,5 @@
+noise,pairs,cpp_wins,pysr_wins,ties,cpp_wins_by_recovery,pysr_wins_by_recovery,p
+clean,45,33,10,2,3,0,0.000606107
+noisy,45,30,14,1,5,2,0.0226288
+noisy10,45,29,12,4,2,5,0.0115078
+all,135,92,36,7,10,7,7.8816e-07
