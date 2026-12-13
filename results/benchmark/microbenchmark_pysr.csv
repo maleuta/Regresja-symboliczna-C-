@@ -1,0 +1,4 @@
+system,problem,nodes,rows,repeats,seconds,ns_per_row,ns_per_node
+pysr,spring,5,256,1999700,2.00005,3.90693,0.781386
+pysr,projectile,9,256,1096100,2.00291,7.1379,0.7931
+pysr,oscillator,8,256,600400,2.0001,13.0128,1.6266

@@ -1,0 +1,66 @@
+{
+  "run": "spring_noisy_s2",
+  "plan": {
+    "problem": "spring",
+    "variant": "noisy",
+    "seed": 2,
+    "budget_s": 90.0,
+    "max_size": 20,
+    "max_depth": 8,
+    "binary": [
+      "+",
+      "-",
+      "*",
+      "/"
+    ],
+    "unary": [],
+    "target_loss": 0.0013967883671897228,
+    "run": "spring_noisy_s2"
+  },
+  "equation": "(x * 2.500343414326934) + 0.7511264089467421",
+  "complexity": 5,
+  "train_mse": 0.0008926797404150159,
+  "validation_mse": 0.0008881033503588714,
+  "search_fit_s": 90.38339998400079,
+  "time_to_target_s": 0.4019303321838379,
+  "startup_s": 4.49779371799923,
+  "warmup_fit_s": {
+    "+ - * /": 27.344567902000563,
+    "+ - * / cos": 3.071543292999195
+  },
+  "timing_note": "search_fit_s and time_to_target_s are measured from the start of fit (Python overhead included); import and JIT warm-up are excluded",
+  "data_sha256": {
+    "train": "afbb96e6b30a45c359b121125ec766b4db085b169de9510ed4d5983f0d504e0e",
+    "validation": "f4041692425c815bad9c20de09660df91c2b2aa20ac68e5f206a3600d117a43d",
+    "test": "538768762aeb1fa23deeb09b7a7b7a5186aacaa6f528f3b82d9397525eed8b10"
+  },
+  "versions": {
+    "python": "3.12.15",
+    "pysr": "2.7.2",
+    "numpy": "2.5.4",
+    "julia": "1.13.2",
+    "symbolic_regression": "2.7.2"
+  },
+  "settings": {
+    "binary_operators": [
+      "+",
+      "-",
+      "*",
+      "/"
+    ],
+    "unary_operators": [],
+    "maxsize": 20,
+    "maxdepth": 8,
+    "elementwise_loss": "L2DistLoss()",
+    "precision": 64,
+    "parallelism": "serial",
+    "deterministic": true,
+    "random_state": 2,
+    "batching": false,
+    "warm_start": false,
+    "progress": false,
+    "verbosity": 0,
+    "niterations": 1000000,
+    "timeout_in_seconds": 90.0
+  }
+}

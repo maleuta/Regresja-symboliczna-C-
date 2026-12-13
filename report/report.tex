@@ -7,34 +7,42 @@
 \setmonofont{lmmono10-regular.otf}
 \usepackage[polish]{babel}
 \usepackage[margin=2.5cm]{geometry}
-\usepackage{amsmath,booktabs,hyperref}
+\usepackage{amsmath,booktabs,hyperref,array}
 \emergencystretch=3em
-\title{Regresja symboliczna w C++23\\Szkic raportu projektu}
+\title{Regresja symboliczna w C++23\\i jej porównanie z PySR}
 \author{Studio projektowe 1}
-\date{23 listopada 2026}
+\date{14 grudnia 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
 Projekt dotyczy implementacji regresji symbolicznej w C++23 oraz porównania
-jej z PySR. Niniejszy dokument jest szkicem raportu: opisuje cel, przegląd
-istniejących metod, mechanizmy wyszukiwania stosowane w PySR, zbiory danych
-i plan oceny. Obecny etap obejmuje generator danych, reprezentację i obliczanie
-wyrażeń, wyszukiwanie ewolucyjne z optymalizacją stałych i hall of fame, własne
-operatory i funkcje straty używane przez wyszukiwanie oraz ograniczenia
-złożoności wyrażeń. Wstępne uruchomienia odtwarzają wszystkie trzy zależności
-dla części ziaren; końcowe porównanie z PySR nie jest jeszcze wykonane.
+jej z PySR. Biblioteka obejmuje drzewa wyrażeń, wyszukiwanie ewolucyjne z jedną
+populacją, optymalizację stałych przez przeszukiwanie współrzędnych, hall of fame
+z wyborem modelu na danych walidacyjnych, własne operatory i funkcje straty,
+ograniczenia złożoności oraz szablon wyrażenia z jednym uczonym poddrzewem.
+W 36 uruchomieniach po 90\,s (trzy zależności fizyczne, dane bez szumu i z szumem,
+trzy ziarna, dwa systemy, jeden rdzeń) oba systemy odtworzyły wszystkie zależności
+z wzorami o minimalnej złożoności. Mediana czasu do osiągnięcia progu błędu
+wyniosła 0,24\,s dla C++ i 0,38\,s dla PySR, przy czym PySR był szybszy dla
+oscylatora i oblicza pojedyncze wyrażenia około trzy razy szybciej.
 \end{abstract}
 
 \section{Cel i zakres}
 Celem projektu jest wyszukiwanie interpretowalnych wzorów na podstawie danych
-tabelarycznych. Planowane rozwiązanie obejmuje jedną populację ewolucyjną,
+tabelarycznych. Rozwiązanie obejmuje jedną populację ewolucyjną,
 podstawową optymalizację stałych, konfigurowalne operatory i funkcję straty,
-ograniczenia złożoności oraz proste szablony wyrażeń. Pytania badawcze dotyczą
-odtwarzania zależności fizycznych w obecności szumu oraz kompromisu między
-błędem testowym, złożonością i czasem działania względem PySR. Zakres nie
-obejmuje wielu populacji, obliczeń na GPU ani pełnej zgodności z PySR.
+ograniczenia złożoności oraz szablon wyrażenia z jednym uczonym poddrzewem.
+Pytania badawcze brzmią:
+\begin{enumerate}
+\item W jakim stopniu algorytm odtwarza syntetyczne zależności fizyczne na danych
+bez szumu i z szumem?
+\item Jak rozwiązanie wypada na tle PySR pod względem błędu testowego,
+złożoności wzorów i czasu działania przy jednakowych warunkach obliczeniowych?
+\end{enumerate}
+Zakres nie obejmuje wielu populacji, obliczeń na GPU, interfejsów do innych
+języków ani pełnej zgodności funkcjonalnej z PySR.
 
 \section{Przegląd istniejących rozwiązań}
 Regresja symboliczna poszukuje jednocześnie struktury modelu i jego parametrów.
@@ -90,7 +98,7 @@ $1{,}5$ minimum i spośród nich ten z największym spadkiem $\log L$ na
 jednostkę złożoności. Wyrażenia dające NaN lub nieskończoność otrzymują
 nieskończoną stratę.
 
-\section{Metoda i bieżąca implementacja}
+\section{Metoda i implementacja}
 Biblioteka \texttt{sr} składa się z modułów danych (\texttt{Dataset}, odczyt
 i zapis CSV), generatora zależności fizycznych oraz wyrażeń. Wyrażenie jest
 drzewem obiektów klasy \texttt{Expression}:
@@ -114,7 +122,7 @@ obiekty \texttt{std::function}. Domyślnie zawiera operatory $+$, $-$,
 $\times$, $/$, $\sin$, $\cos$, kwadrat oraz straty MSE i MAE; własne operatory
 i straty dodaje się metodami \texttt{add\_unary}, \texttt{add\_binary}
 i \texttt{add\_loss}. Dzięki temu dodanie operatora nie wymaga zmian
-w drzewie ani w przyszłej pętli wyszukiwania. Program \texttt{sr\_custom}
+w drzewie ani w pętli wyszukiwania. Program \texttt{sr\_custom}
 pokazuje rejestrację funkcji $\exp$, $\mathrm{hypot}$ i straty Hubera.
 
 Obliczanie odbywa się z arytmetyką \texttt{double}. Funkcja \texttt{evaluate}
@@ -198,25 +206,53 @@ nieskończoną stratę dla drzew niedopuszczalnych, więc nie przesuwa wykładni
 poza limit. Niespójna konfiguracja, np.\ nieznany operator, operator o złej
 arności lub limit dla operatora spoza zbioru, jest odrzucana przed startem.
 
+\subsection{Szablon wyrażenia i dozwolone zmienne}
+Szablon ustala zewnętrzną strukturę wzoru, w której zmienna zastępcza $f$
+oznacza jedno uczone poddrzewo; odpowiada to \texttt{TemplateExpressionSpec}
+z PySR z jednym podwyrażeniem. Przykładowo dla ruchu pionowego szablon
+$v_0 t + f(t)$ zakłada znaną część kinematyczną i pozostawia do odkrycia
+wpływ grawitacji. Podczas wyszukiwania kandydaci przechowują wyłącznie
+poddrzewo $f$: mutacje, krzyżowanie, ograniczenia złożoności oraz jawna lista
+dozwolonych zmiennych (\texttt{SearchOptions::variables}) działają tylko na nim,
+więc część zewnętrzna i jej stałe nie mogą się zmienić z konstrukcji. Strata
+jest liczona dla pełnego wzoru, a wyniki (front Pareta, populacja, wybrany model)
+zawierają pełne wzory; metoda \texttt{match} odzyskuje z nich poddrzewo.
+Zmienna zastępcza może wystąpić wielokrotnie i oznacza wtedy to samo poddrzewo.
+Szablon bez zmiennej zastępczej, z nieznaną zmienną lub niezarejestrowanym
+operatorem jest odrzucany przed startem.
+
+\subsection{Narzędzie pomiarowe}
+Program \texttt{sr\_benchmark} zapisuje zamrożoną listę uruchomień
+(\texttt{plan.csv}), wykonuje uruchomienia C++, mikropomiar obliczania wyrażeń
+oraz porównanie. Adapter \texttt{run\_pysr.py} czyta ten sam plan i zapisuje
+wyniki w identycznym formacie: podsumowanie oraz predykcje na zbiorze testowym.
+Wszystkie metryki obu systemów są liczone tym samym kodem C++ na podstawie
+wyeksportowanych predykcji, a tabele w tym raporcie są generowane automatycznie.
+Python służy wyłącznie do uruchamiania PySR.
+
 \subsection{Testy}
 Testy obejmują: odczyt i zapis CSV, generowanie danych, wartości wzorcowe
 wyrażeń, własne funkcje i straty, edycję drzew, przypadki graniczne
 operatora \texttt{pow} (w tym $(-8)^{1/3}$, $0^{-1}$ i przepełnienie), każdą regułę
 ograniczeń dokładnie na granicy i jeden krok za nią, 27 niepoprawnych
-konfiguracji, optymalizację stałych oraz przebieg wyszukiwania. Test
+konfiguracji, optymalizację stałych, przebieg wyszukiwania oraz szablon. Test
 własności dla 10 ziaren sprawdza, że wszystkie wygenerowane drzewa i wszyscy
 potomkowie 4000 kroków wariacji są poprawne strukturalnie i dopuszczalni,
 a część surowych propozycji narusza limity, co potwierdza, że są one aktywne.
 Testy wyszukiwania sprawdzają powtarzalność dla ustalonego ziarna, trzy reguły
 zatrzymania, kształt frontu Pareta, dopuszczalność populacji końcowej oraz
 odtworzenie wzoru sprężyny o złożoności 5 z testowym MSE poniżej $10^{-20}$
-na nowych danych. CTest uruchamia dwa programy testowe i pięć programów
-przykładowych. Kod kompiluje się bez ostrzeżeń przy \texttt{-Wall},
+na nowych danych. Test szablonu sprawdza, że obserwator widzi wyłącznie zmiany
+poddrzewa bez niedozwolonej zmiennej $v_0$, a każdy wynik zachowuje strukturę
+zewnętrzną. CTest uruchamia dwa programy testowe, sześć programów przykładowych
+oraz cały potok pomiarowy z budżetem 0,05\,s. Skrypt
+\texttt{check\_clean\_build.sh} buduje i testuje zatwierdzoną wersję
+w czystym katalogu. Kod kompiluje się bez ostrzeżeń przy \texttt{-Wall},
 \texttt{-Wextra}, \texttt{-Wpedantic}, \texttt{-Wconversion} i \texttt{-Wshadow},
 a testy przechodzą również z AddressSanitizer i UndefinedBehaviorSanitizer.
 
 \section{Dane i metodologia oceny}
-Wykorzystane zostaną trzy syntetyczne zależności fizyczne:
+Wykorzystano trzy syntetyczne zależności fizyczne:
 \begin{align*}
  F(x) &= 2.5x + 0.75, & x &\in [-2,2]\ \mathrm{m},\\
  h(t,v_0) &= v_0t - 4.905t^2, & t &\in [0,2]\ \mathrm{s},\quad v_0\in[12,20]\ \mathrm{m/s},\\
@@ -229,12 +265,44 @@ Wariant zaszumiony zachowuje te same wejścia i dodaje do celu szum
 gaussowski o odchyleniu $\sigma = 0.01\,\mathrm{std}(y_{\mathrm{train,clean}})$.
 Zapis CSV i manifest zawierają dane oraz parametry generowania.
 
-Plan końcowy przewiduje 36 uruchomień: trzy zależności, dwa warianty danych,
-trzy ziarna wyszukiwania i dwa systemy, z budżetem 90 sekund na wyszukiwanie.
-Operatory, precyzja, limity złożoności, dane i zasoby CPU będą jednakowe.
-Koszt startu i JIT zostanie oddzielony od wyszukiwania. Wzór zostanie wybrany
-na danych walidacyjnych, a oceniony na testowych; raport obejmie błąd,
-złożoność, czas i nieudane uruchomienia.
+\subsection{Protokół porównania}
+Porównanie obejmuje 36 uruchomień: trzy zależności, dwa warianty danych,
+trzy ziarna wyszukiwania (0, 1, 2) i dwa systemy, każde z budżetem 90\,s.
+Oba systemy czytają tę samą listę uruchomień i otrzymują identyczne dane
+i podziały, operatory ($+,-,\times,/$, dla oscylatora także $\cos$), funkcję
+straty MSE, limity złożoności (rozmiar 20, głębokość 8) oraz precyzję
+\texttt{double}/Float64. Każdy proces jest przypięty do jednego logicznego
+rdzenia (\texttt{taskset}), a Julia i biblioteki BLAS działają w jednym wątku.
+Pozostałe parametry mają wartości domyślne danego systemu: PySR ewoluuje
+31~populacji po 27~osobników w trybie szeregowym z \texttt{deterministic=True},
+implementacja C++ jedną populację 64~osobników. Porównywany jest więc PySR
+w typowej konfiguracji, a nie jego wersja okrojona do jednej populacji.
+
+Każde uruchomienie wykorzystuje cały budżet. Czas działania mierzymy jako
+\emph{czas do celu}: chwilę, w której najlepsza strata treningowa po raz pierwszy
+spadła do progu $10^{-10}\,\mathrm{Var}(y_{\mathrm{train}})$ dla danych czystych
+albo $1{,}5\,\sigma^2$ dla danych zaszumionych. Taki próg osiąga w praktyce
+tylko wzór (prawie) dokładny. W C++ czas zapisuje obserwator wyszukiwania,
+który nie wpływa na jego przebieg, a w PySR funkcja
+\texttt{early\_stop\_condition}, która zapisuje czas i zawsze zwraca fałsz.
+Oba czasy liczone są od wywołania \texttt{fit}. Import Pythona i Julii oraz
+kompilacja JIT (rozgrzewka na osobnym modelu) są mierzone osobno i nie wchodzą
+do czasu wyszukiwania. Wcześniejsza wersja protokołu zatrzymywała wyszukiwanie
+po osiągnięciu progu, lecz zamrażała wtedy pierwszy, często rozbudowany wzór;
+pełny budżet pozwala obu systemom go uprościć.
+
+Wzór jest wybierany w obu systemach tą samą regułą (najprostszy wpis frontu
+Pareta o MSE walidacyjnym nie większym niż $1{,}05$ minimum), a następnie
+oceniany raz na zbiorze testowym. Poza testowym MSE obliczamy znormalizowany
+błąd względem wartości bez szumu,
+\[
+\mathrm{NMSE}_{\mathrm{true}} = \frac{\frac1n\sum_i (\hat y_i - y_i^{\mathrm{clean}})^2}{\mathrm{Var}(y^{\mathrm{clean}})},
+\]
+możliwy dzięki temu, że zbiory czyste i zaszumione mają te same wejścia.
+Zależność uznajemy za odtworzoną, gdy $\mathrm{NMSE}_{\mathrm{true}}\le10^{-5}$.
+Nieudane uruchomienia są zapisywane ze statusem i komunikatem, a nie pomijane.
+Dodatkowo mikropomiar mierzy czas obliczenia trzech prawdziwych wzorów na
+256 wierszach w obu bibliotekach.
 
 \section{Wyniki}
 \subsection{Kontrole obliczeń}
@@ -244,85 +312,167 @@ na zaszumionym zbiorze testowym daje MSE $1.95\cdot 10^{-3}$, zgodne z wariancj�
 dodanego szumu $\sigma^2 = 2.16\cdot 10^{-3}$. Są to kontrole obliczeń,
 a nie wyniki automatycznego odkrycia wzoru.
 
-\subsection{Wstępne uruchomienia wyszukiwania w C++}
-Wykonano 18 uruchomień programu \texttt{sr\_search}: trzy zależności, dwa
-warianty danych i ziarna 0--2, każde po 200 iteracji populacji 100 osobników
-(20\,000 potomków, 1,3--4,3\,s na jednym rdzeniu). Użyto operatorów
-$+,-,\times,/$ oraz $\cos$ dla oscylatora; wybór na danych walidacyjnych,
-ocena na testowych. Za odtworzenie uznano testowe MSE na poziomie błędów
-zaokrągleń (dane czyste) lub wariancji szumu (dane zaszumione).
-\begin{center}
-\begin{tabular}{llcl}
-\toprule
-Zależność & Wariant & Odtworzono & Przykładowy wybrany wzór (złożoność) \\
-\midrule
-Sprężyna & bez szumu & 3/3 & $2{,}5x + 0{,}75$ (5) \\
-Sprężyna & z szumem & 3/3 & $2{,}50034x + 0{,}75113$ (5) \\
-Ruch pionowy & bez szumu & 1/3 & $t\,(v_0 - 4{,}905\,t)$ (7) \\
-Ruch pionowy & z szumem & 2/3 & $t\,(v_0 - 4{,}90472\,t)$ (7) \\
-Oscylator & bez szumu & 2/3 & $1{,}5\cos(t + (t - \cos(-1{,}8755)))$ (9) \\
-Oscylator & z szumem & 1/3 & $1{,}49893\cos(2t + 0{,}29915)$ (8) \\
-\bottomrule
-\end{tabular}
-\end{center}
-Testowe MSE dla zaszumionych sprężyny i ruchu pionowego wynosi
-$1{,}09\cdot10^{-3}$ i $1{,}95\cdot10^{-3}$, co odpowiada wariancji szumu.
-Jedno z odtworzeń oscylatora ma złożoność 20 przy MSE $7\cdot10^{-12}$.
-Nieudane uruchomienia ruchu pionowego kończą się zbieżnością populacji do
-lokalnego optimum; przedłużenie tego samego uruchomienia do 15\,s nie pomaga.
-Z kolei trzy z pięciu nieudanych uruchomień zostały odtworzone przy budżecie
-15\,s. W jednym przypadku wybrany wzór zawierał składnik $7{,}6\cdot10^{-8}/t$,
-nieistotny na danych treningowych i walidacyjnych, lecz rosnący gwałtownie
-dla $t\approx 0$ w zbiorze testowym. Faza oscylatora pojawia się w postaci
-$t + (t - c)$, ponieważ implementacja nie upraszcza wzorów algebraicznie.
+\subsection{Szablon wyrażenia}
+Program \texttt{sr\_template} uruchamia dwa szablony na danych fizycznych
+(256 punktów treningowych, 40 iteracji). Dla ruchu pionowego z szablonem
+$v_0t + f(t)$ i listą zmiennych $\{t\}$ uczone poddrzewo to
+$f = -4{,}905\,t\cdot t$, a testowe MSE wynosi 0. Dla oscylatora z szablonem
+$1{,}5\cos(f(t))$ wyszukiwanie znajduje $f = t + (t + 0{,}3)$, czyli fazę $2t+0{,}3$,
+z testowym MSE $6\cdot10^{-32}$. Operator $\cos$ występuje tylko w części
+zewnętrznej i nie należy do zbioru operatorów wyszukiwania. Wszystkie wpisy
+frontu Pareta i wszyscy członkowie populacji końcowej zachowują strukturę
+zewnętrzną, a ich poddrzewa używają wyłącznie zmiennej $t$.
 
-Próbne uruchomienia PySR służą weryfikacji środowiska i eksportu wyniku,
-nie zastępują końcowej serii porównawczej. Użyto PySR 2.7.2,
-SymbolicRegression.jl 2.7.2, Julii 1.13.2 i Pythona 3.12.15, jednej populacji
-32 osobników, 20 iteracji, jednego wątku i ziarna 0. Wyboru wzoru dokonano
-według błędu walidacyjnego.
-\begin{center}
-\begin{tabular}{lrrrr}
+\subsection{Porównanie z PySR}
+Wszystkie 36 uruchomień zakończyło się poprawnie (tabele~\ref{tab:summary}
+i~\ref{tab:runs}); pomiary wykonano 13 grudnia 2026 na procesorze Intel Core
+i7-10750H (jeden logiczny rdzeń), GCC~15.2 w trybie Release, PySR~2.7.2,
+SymbolicRegression.jl~2.7.2 i Julii~1.13.2. Oba systemy odtworzyły wszystkie
+18 przypadków: każdy wybrany wzór ma postać prawdziwej zależności i złożoność
+równą jej minimalnej złożoności (5, 7 i 8 węzłów). Dla danych czystych błąd
+testowy jest na poziomie błędów zaokrągleń, a dla zaszumionych odpowiada wariancji
+szumu w zbiorze testowym, przy $\mathrm{NMSE}_{\mathrm{true}}$ od $10^{-8}$
+do $1{,}7\cdot10^{-6}$. Oba systemy dopasowują też identyczne stałe, np.\
+$2{,}5003434\,x + 0{,}7511264$ dla zaszumionej sprężyny, czyli rozwiązanie
+najmniejszych kwadratów. Różnice dotyczą wyłącznie zapisu: C++ zapisał
+$-4{,}9047\,t$ jako $t/(-0{,}2039)$, a w jednym uruchomieniu oscylatora fazę
+$-1287{,}7538$, równoważną $0{,}29915$ z dokładnością do $205\cdot 2\pi$, której
+bez upraszczania stałych okresowych nie da się odczytać bezpośrednio.
+
+Próg straty został osiągnięty we wszystkich uruchomieniach, najpóźniej po 3,8\,s
+z 90\,s budżetu. Mediana czasu do celu wynosi 0,24\,s dla C++ i 0,38\,s dla PySR.
+C++ jest szybszy dla sprężyny (4\,ms wobec 0,29\,s) i czystego ruchu pionowego
+(0,13 wobec 0,37\,s), porównywalny dla zaszumionego ruchu pionowego
+(0,35 wobec 0,33\,s) i wolniejszy dla oscylatora (1,19 wobec 0,43\,s bez szumu,
+0,71 wobec 0,39\,s z szumem); rozrzut C++ między ziarnami jest większy
+(0,5--3,8\,s dla oscylatora). Żaden czas PySR nie jest krótszy niż 0,27\,s,
+co wskazuje na stały narzut wywołania \texttt{fit} (przekazanie danych do Julii,
+inicjalizacja 31 populacji i pierwsza iteracja), niezależny od trudności
+problemu. Ponadto import PySR i Julii trwał 4,5\,s, a rozgrzewka JIT 30,4\,s
+(27,3\,s dla operatorów $+,-,\times,/$ i dodatkowe 3,1\,s po dodaniu $\cos$);
+koszty te nie są wliczone do powyższych czasów. Implementacja C++ wykonuje
+40--82 tysiące ocen kandydatów na sekundę (256 wierszy każda), mniej dla
+oscylatora z kosztowną funkcją $\cos$.
+
+\begin{table}[ht]
+\centering\small
+\input{generated/results_table.tex}
+\caption{Podsumowanie 36 uruchomień (po 3 ziarna na wiersz). Odtw.: liczba
+uruchomień z $\mathrm{NMSE}_{\mathrm{true}}\le10^{-5}$; Cel: liczba uruchomień,
+w których strata treningowa osiągnęła próg; czas do celu: mediana wśród tych
+uruchomień; MSE testowe i złożoność: mediany. $^{*}$~nie wszystkie uruchomienia
+zakończyły się poprawnie.}
+\label{tab:summary}
+\end{table}
+
+\begin{table}[ht]
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\input{generated/runs_table.tex}
+\caption{Wszystkie uruchomienia. Cel: czas do osiągnięcia progu straty
+(--- gdy nie został osiągnięty w ciągu 90\,s).}
+\label{tab:runs}
+\end{table}
+
+\subsection{Mikropomiar obliczania wyrażeń}
+Tabela~\ref{tab:micro} porównuje czas obliczenia prawdziwych wzorów na
+256 wierszach danych treningowych. SymbolicRegression.jl oblicza wzory
+2,6--3 razy szybciej. Implementacja C++ wykonuje program postfiksowy wiersz po
+wierszu i dla każdego węzła wywołuje \texttt{std::function} oraz sprawdza
+skończoność wyniku, natomiast DynamicExpressions.jl przetwarza cały wektor danych
+dla każdego węzła w zwartych, wektoryzowanych pętlach.
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{lccc}
 \toprule
-Próba & Złożoność & Testowe MSE & Rozgrzewka [s] & Wyszukiwanie [s] \\
+Wzór (liczba węzłów) & C++ [ns/wiersz] & PySR [ns/wiersz] & Stosunek \\
 \midrule
-Sprężyna, bez szumu & 5 & $2.82\cdot 10^{-29}$ & 26.4 & 0.56 \\
-Ruch pionowy, bez szumu & 17 & $1.05\cdot 10^{-2}$ & 26.7 & 0.53 \\
-Oscylator, z szumem & 18 & $1.09\cdot 10^{-4}$ & 26.6 & 1.76 \\
+Sprężyna (5) & 11,9 & 3,9 & 3,0 \\
+Ruch pionowy (9) & 19,6 & 7,1 & 2,7 \\
+Oscylator (8) & 34,1 & 13,0 & 2,6 \\
 \bottomrule
 \end{tabular}
-\end{center}
-Próba sprężyny zwróciła wzór bliski $2.5x+0.75$. Dla ruchu pionowego
-wzór ma poprawną postać $a\,v_0t + b\,t^2$, lecz współczynniki odbiegają od
-wartości prawdziwych, co wskazuje na zbyt krótkie wyszukiwanie. Dla oscylatora
-błąd testowy jest bliski wariancji szumu ($\sigma^2 = 9.58\cdot 10^{-5}$),
-jednak wzór zawiera zbędne elementy, np.\ $t/t$, i ma złożoność 18 zamiast
-około 8. Rozgrzewka, obejmująca kompilację JIT, trwa wielokrotnie dłużej niż
-właściwe wyszukiwanie, co uzasadnia osobny pomiar kosztu startu. Pojedyncze
-uruchomienia nie stanowią oceny rozrzutu wyników ani dowodu przewagi nad
-implementacją C++. Wyniki końcowej serii zostaną uzupełnione po etapie
-pomiarów.
+\caption{Mikropomiar obliczania wyrażeń (\texttt{predict} w C++,
+\texttt{eval\_tree\_array} w Julii; jeden rdzeń, co najmniej 2\,s na wzór).}
+\label{tab:micro}
+\end{table}
 
 \section{Dyskusja i ograniczenia}
-Wstępne uruchomienia trwały 1--4\,s, a planowany budżet wynosi 90\,s, więc
-nie oceniają jeszcze skuteczności przy warunkach porównania. Ograniczony zestaw
-danych i liczba powtórzeń nie pozwalają na ogólne wnioski o przewadze jednego
-rozwiązania. Brak wielu populacji, wyżarzania symulowanego, adaptacyjnej kary
-złożoności i upraszczania wzorów jest widoczny w przypadkach zbieżności do
-lokalnego optimum i w nadmiarowych węzłach wybranych wzorów. Reguła wyboru
-z tolerancją 5\% jest heurystyką, dlatego porównanie powinno przedstawiać
-również cały front Pareta. Implementacja C++ celowo
-upraszcza PySR: jedna populacja zamiast modelu wysp i przeszukiwanie
-współrzędnych zamiast BFGS, co może wpłynąć na jakość wyników przy tym samym
-budżecie czasu. Porównanie wymaga zapisania wersji zależności, rzeczywistych
-danych i ustawień uruchomienia.
+Przewaga C++ w czasie do celu dla prostszych zależności nie wynika więc z szybszego
+obliczania wzorów, które jest prawie trzykrotnie wolniejsze, lecz z mniejszego
+narzutu i znacznie mniejszej populacji: 64 osobniki wobec $31\times27=837$
+w PySR. Mała populacja szybko znajduje proste wzory, natomiast dla oscylatora,
+wymagającego jednoczesnego dopasowania funkcji $\cos$, częstości i fazy, większa
+różnorodność wysp PySR, wyżarzanie i optymalizacja BFGS dają krótszy i stabilniejszy
+czas. Porównanie czasów poniżej około 0,3\,s jest przy tym zdominowane przez
+stały narzut PySR i nie mówi wiele o samym algorytmie.
 
-\section{Wnioski i dalsze prace}
-Działają wyszukiwanie ewolucyjne, optymalizacja stałych, własne operatory
-i funkcje straty oraz ograniczenia złożoności. Kolejnym etapem jest szablon
-wyrażenia ze stałą strukturą zewnętrzną, jednym uczonym poddrzewem i jawną
-listą zmiennych. Wszystkie funkcje obowiązkowe są planowane do 30 listopada,
-porównanie do 7 grudnia, a pełny pakiet i raport do 14 grudnia 2026 roku.
+Najważniejszym ograniczeniem jest łatwość zadań: przy budżecie 90\,s oba systemy
+osiągnęły próg w ciągu kilku sekund, więc porównanie nie rozróżnia ich jakości,
+a jedynie szybkość. We wcześniejszych próbach z budżetem 1--4\,s
+implementacja C++ odtworzyła tylko 12 z 18 przypadków, a jedna populacja czasem utykała w lokalnym optimum; dłuższy budżet
+pozwala tę słabość ominąć, ale jej nie usuwa. Rozróżnienie systemów wymagałoby
+trudniejszych zależności (więcej zmiennych, zagnieżdżone funkcje, większy szum)
+albo krótszego budżetu. Trzy ziarna na przypadek pozwalają ocenić jedynie
+rozrzut, a nie istotność statystyczną różnic czasu. Pomiar czasu do celu ma
+różną rozdzielczość: C++ sprawdza stratę po każdym potomku, a PySR po każdej
+iteracji jednej populacji; czas PySR obejmuje też narzut Pythona. Przy
+budżecie czasowym wyniki obu systemów zależą od szybkości maszyny, więc nie są
+powtarzalne co do bitu, choć ten sam wzór uzyskano we wszystkich ziarnach.
+Wreszcie jest to jedna maszyna i jeden kompilator, a dane są syntetyczne
+i nie zawierają błędów systematycznych typowych dla pomiarów.
+
+Implementacja C++ celowo upraszcza PySR: jedna populacja zamiast modelu wysp,
+przeszukiwanie współrzędnych zamiast BFGS oraz brak wyżarzania, adaptacyjnej kary
+złożoności i upraszczania wzorów. Brak upraszczania jest widoczny w zapisie
+(np.\ $t + (t + 0{,}3)$ zamiast $2t + 0{,}3$, faza przesunięta o wielokrotność
+$2\pi$), choć nie zwiększył złożoności wybranych wzorów w tym porównaniu.
+
+\section{Wnioski}
+Zrealizowano wszystkie funkcje przewidziane w planie: wyszukiwanie ewolucyjne
+z jedną populacją, optymalizację stałych, hall of fame z wyborem na danych
+walidacyjnych, własne operatory i funkcje straty, ograniczenia złożoności
+wyrażeń i argumentów operatorów oraz szablon z jednym uczonym poddrzewem i listą
+dozwolonych zmiennych. Odpowiadając na pytania badawcze:
+\begin{enumerate}
+\item Przy budżecie 90\,s implementacja C++ odtworzyła wszystkie trzy zależności
+fizyczne we wszystkich ziarnach, zarówno bez szumu, jak i z szumem 1\%, z wzorami
+o minimalnej złożoności i błędem na poziomie zaokrągleń albo szumu.
+\item Na tych zadaniach jakość obu systemów jest taka sama (18/18, identyczne
+złożoności i błędy testowe). C++ osiąga próg szybciej dla sprężyny i ruchu
+pionowego, a PySR dla oscylatora; mediany wynoszą 0,24\,s i 0,38\,s. PySR oblicza
+pojedyncze wyrażenie około trzy razy szybciej, ale ma stały narzut startu
+(30\,s kompilacji JIT) i wywołania \texttt{fit}.
+\end{enumerate}
+Wynik nie oznacza ogólnej przewagi żadnego z systemów: zadania okazały się zbyt
+łatwe, by rozróżnić jakość. Dalsze prace mogą objąć trudniejsze zależności,
+model wysp z migracją, upraszczanie wzorów oraz szybsze obliczanie wektorowe,
+które według mikropomiaru jest główną rezerwą wydajności implementacji C++.
+
+\appendix
+\section{Odtworzenie wyników}
+Wymagane są CMake $\ge 3.20$, kompilator C++23 (sprawdzono GCC~15.2),
+\texttt{taskset} oraz Python~3.12 dla PySR. Środowisko PySR i Julii jest
+instalowane lokalnie z przypiętych wersji:
+\begin{verbatim}
+uv venv --python 3.12 .venv
+uv pip sync --python .venv/bin/python baseline/requirements.lock
+scripts/check_clean_build.sh     # kompilacja i testy HEAD w czystym katalogu
+scripts/run_benchmark.sh         # 36 uruchomień, ok. 65 min
+\end{verbatim}
+Skrypt \texttt{run\_benchmark.sh} buduje wersję Release, generuje dane do
+\texttt{results/benchmark/data}, zapisuje plan uruchomień i plik
+\texttt{environment.txt} (commit, procesor, kompilator, skróty SHA-256 danych),
+wykonuje mikropomiar i 36 uruchomień, a następnie \texttt{sr\_benchmark compare},
+które tworzy \texttt{runs.csv}, \texttt{summary.md} oraz tabele
+\texttt{report/generated/*.tex} wczytywane przez ten raport. Zmienne
+\texttt{BUDGET}, \texttt{SEEDS} i \texttt{CPU} pozwalają zmienić budżet, ziarna
+i rdzeń. Pojedyncze uruchomienie można powtórzyć poleceniem
+\texttt{sr\_benchmark search PLAN DANE WYJŚCIE --only spring\_clean\_s0} lub
+\texttt{run\_pysr.py --plan PLAN --only spring\_clean\_s0}. Wyniki C++ są
+deterministyczne dla danego ziarna jedynie bez limitu czasu; przy budżecie
+czasowym liczba wykonanych iteracji, a więc i wynik, zależy od szybkości
+maszyny. To samo dotyczy PySR. Surowe wyniki użyte w raporcie znajdują się
+w katalogu \texttt{results/benchmark/}.
 
 \begin{thebibliography}{99}
 \bibitem{koza} J. R. Koza, \emph{Genetic Programming: On the Programming of

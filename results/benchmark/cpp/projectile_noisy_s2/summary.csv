@@ -1,0 +1,2 @@
+system,problem,variant,seed,status,complexity,train_mse,validation_mse,search_s,time_to_target_s,stop_reason,evaluations,equation
+cpp,projectile,noisy,2,ok,7,0.002028045576376885,0.0018735196958991477,90.000996641,0.34560425700000003,time_limit,5756477,"*(+(/(t, -0.20388524345902873), v0), t)"

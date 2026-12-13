@@ -1,9 +1,11 @@
 # Regresja symboliczna w C++23
 
-Implementacja etapów **19.10–23.11**: środowisko, dane fizyczne, próba PySR,
-szkic raportu, obliczanie wyrażeń, wyszukiwanie ewolucyjne z optymalizacją stałych,
-hall of fame, własne operatory i funkcje straty w wyszukiwaniu oraz ograniczenia
-złożoności. Szablony wyrażeń i porównanie z PySR są kolejnymi etapami planu.
+Pakiet końcowy projektu (etapy **19.10–14.12**): dane fizyczne, obliczanie wyrażeń,
+wyszukiwanie ewolucyjne z optymalizacją stałych i hall of fame, własne operatory
+i funkcje straty, ograniczenia złożoności, szablon wyrażenia z jednym uczonym
+poddrzewem i listą dozwolonych zmiennych, narzędzie pomiarowe, 36 uruchomień
+porównawczych z PySR oraz raport LaTeX. Odtworzenie wyników opisuje sekcja
+[Porównanie z PySR](#porównanie-z-pysr).
 Szczegółowy opis kodu i decyzji projektowych (po angielsku):
 [project_explanation.md](project_explanation.md).
 
@@ -21,11 +23,15 @@ Szczegółowy opis kodu i decyzji projektowych (po angielsku):
 | `apps/custom_functions.cpp` | Własny operator unarny, binarny i strata Huber, także w wyszukiwaniu |
 | `apps/constraints.cpp` | Sprawdzanie reguł i wyszukiwanie z ograniczeniami (projectile) |
 | `apps/search.cpp` | Program `sr_search`: dopasowanie, wybór na walidacji, test, eksport |
+| `apps/template.cpp` | Szablon `v0*t + f(t)` i `1.5*cos(f(t))`: uczone tylko poddrzewo `f` |
+| `apps/benchmark.cpp` | Program `sr_benchmark`: plan uruchomień, przebiegi C++, mikropomiar, porównanie |
+| `scripts/` | `run_benchmark.sh` (pełne porównanie), `check_clean_build.sh` (budowa HEAD w czystym katalogu) |
+| `results/benchmark/` | Zamrożone dane i plan, surowe wyniki obu systemów, `runs.csv`, `summary.md` |
 | `tests/test_sr.cpp` | Wartości wzorcowe, dziedziny, błędne CSV i powtarzalność danych |
-| `tests/test_search.cpp` | Edycja drzew, `pow`, ograniczenia, mutacje, optymalizacja, wyszukiwanie, obserwator |
+| `tests/test_search.cpp` | Edycja drzew, `pow`, ograniczenia, mutacje, optymalizacja, wyszukiwanie, obserwator, szablon |
 | `presentation/` | Slajdy, wizualizacja przebiegu, dane uruchomień, scenariusz pokazu |
 | `baseline/` | Wyłącznie adapter do uruchamiania PySR i przypięte zależności Pythona |
-| `report/report.tex` | Samodzielny szkic artykułu LaTeX |
+| `report/report.tex`, `report/generated/` | Raport LaTeX; tabele wyników generuje `sr_benchmark compare` |
 
 Biblioteka i generator nie wymagają zewnętrznych zależności C++.
 
@@ -42,6 +48,7 @@ build/sr_generate artifacts/data
 build/sr_example artifacts/data/spring_clean_test.csv
 build/sr_custom artifacts/data/projectile_noisy_test.csv
 build/sr_constraints
+build/sr_template
 build/sr_search
 build/sr_search artifacts/data/projectile_clean_{train,validation,test}.csv --iterations 200 --population 100 --output artifacts/search/projectile
 ```
@@ -160,6 +167,30 @@ z adapterem PySR). `--trace PLIK` zapisuje przebieg w JSON dla wizualizacji.
 `options.observer` pozwala obserwować każdy cykl i każdą iterację bez wpływu
 na wynik.
 
+## Szablon wyrażenia i dozwolone zmienne
+
+`options.expression_template` ustala zewnętrzną strukturę wzoru z jednym uczonym
+poddrzewem, jak `TemplateExpressionSpec` w PySR z jednym podwyrażeniem. Zmienna
+zastępcza (domyślnie `f`) może wystąpić w szablonie wiele razy i zawsze oznacza
+to samo poddrzewo. Ewoluuje wyłącznie `f`: operatory, `options.variables` (jawna
+lista dozwolonych zmiennych) i ograniczenia złożoności dotyczą tylko jego, a część
+zewnętrzna i jej stałe pozostają niezmienione. Wyniki zawierają pełne wzory;
+`ExpressionTemplate::match` odzyskuje z nich uczone poddrzewo.
+
+```cpp
+using E = sr::Expression;
+options.expression_template = sr::ExpressionTemplate{
+    E::binary("+", E::binary("*", E::variable("v0"), E::variable("t")), E::variable("f"))};
+options.variables = {"t"};          // f(t): v0 nie jest dozwolone w uczonym poddrzewie
+const auto result = sr::fit(train, validation, options, functions);
+const auto f = options.expression_template->match(result.best.expression);  // -4.905*t*t
+```
+
+`build/sr_template` pokazuje ten szablon dla ruchu pionowego oraz `1.5*cos(f(t))`
+dla oscylatora i sprawdza niezmienniki na wszystkich wynikach. Szablon z nieznaną
+zmienną, niezarejestrowanym operatorem lub bez zmiennej zastępczej jest odrzucany
+przed startem.
+
 ## Prezentacja i wizualizacja
 
 Katalog `presentation/` zawiera slajdy Beamer (`slides.tex`), wizualizację
@@ -173,7 +204,9 @@ scenariusz pokazu z poleceniami (`presentation/README.md`). Dane odtwarza
 XDG_CACHE_HOME="$PWD/.cache" .tools/tectonic/tectonic --untrusted -o artifacts/presentation presentation/slides.tex
 ```
 
-## Próba PySR
+## Porównanie z PySR
+
+### Środowisko PySR
 
 Wymagany Python 3.12 i dostęp do internetu przy pierwszej instalacji. `uv`
 służy wyłącznie do przygotowania lokalnego środowiska:
@@ -182,26 +215,71 @@ służy wyłącznie do przygotowania lokalnego środowiska:
 UV_CACHE_DIR=.cache/uv uv venv --python 3.12 .venv
 UV_CACHE_DIR=.cache/uv uv pip sync --python .venv/bin/python baseline/requirements.lock
 build/sr_generate artifacts/data
-.venv/bin/python baseline/run_pysr.py --problem spring --variant clean
+.venv/bin/python baseline/run_pysr.py --problem spring --variant clean   # próba środowiska
 ```
 
-Adapter zapisuje Julię i jej zależności w `.tools/`, ustawia jeden wątek i używa
-Float64, jednej populacji oraz stałego ziarna. Przed właściwą próbą wykonuje
-osobne rozgrzewanie. `search_fit_s` wyklucza import i rozgrzewanie, ale obejmuje
-narzut wywołania `fit`; nie jest czystym czasem jądra wyszukiwania.
+Adapter zapisuje Julię i jej zależności w `.tools/`, ustawia jeden wątek i Float64.
+Próba (`artifacts/pysr-pilot/`) sprawdza tylko środowisko i eksport wyniku.
 
-Wyniki w `artifacts/pysr-pilot/`: `result.json` (wzór, błąd, złożoność, wersje,
-konfiguracja i skróty danych), `equations.csv`, `predictions.csv` oraz rzeczywiste
-Julia `Project.toml`/`Manifest.toml`. Wzór jest wybierany według błędu walidacyjnego,
-następnie oceniany na testowym. Opcje `--problem projectile` / `--problem oscillator`
-i `--variant noisy` pozwalają sprawdzić pozostałe dane; dla kolejnej próby należy
-podać osobny `--output`. To pilotaż środowiska, nie końcowe porównanie 36 uruchomień.
+### Protokół
+
+3 zależności × 2 warianty × 3 ziarna × 2 systemy = **36 uruchomień po 90 s**.
+`sr_benchmark plan` zapisuje zamrożoną listę uruchomień `results/benchmark/plan.csv`,
+którą czytają oba systemy: budżet, ziarno, operatory (`+ - * /`, dla oscylatora
+także `cos`), `maxsize` 20, `maxdepth` 8 i stratę docelową. Pozostałe parametry
+mają wartości domyślne każdego systemu (PySR: 31 populacji po 27 osobników,
+tryb `serial`, `deterministic=True`; C++: jedna populacja 64 osobników).
+
+- Każde uruchomienie wykorzystuje cały budżet 90 s; oba procesy są przypięte
+  do jednego logicznego CPU (`taskset`), Julia i BLAS mają jeden wątek.
+- **Czas do celu**: chwila, w której najlepsza strata treningowa po raz pierwszy
+  spadła do straty docelowej (`1e-10·Var(y)` bez szumu, `1,5·σ²` z szumem).
+  C++ mierzy go obserwatorem, PySR funkcją `early_stop_condition`, która zapisuje
+  czas i zawsze zwraca `false`. Oba czasy liczone od wywołania `fit`.
+- Import Pythona/Julii i kompilacja JIT (rozgrzewka na osobnym modelu) są
+  mierzone osobno i nie wchodzą do czasu wyszukiwania.
+- Wybór wzoru jest jednakowy: najprostszy wpis frontu Pareta o MSE walidacyjnym
+  ≤ 1,05·minimum. Oba systemy zapisują `summary.csv` o tych samych kolumnach
+  i predykcje na zbiorze testowym; **wszystkie metryki liczy ten sam kod C++**
+  (`sr_benchmark compare`): MSE testowe, NMSE względem danych bez szumu
+  (odtworzenie: NMSE ≤ 1e-5), złożoność, czas do celu.
+- Nieudane uruchomienia są zapisywane ze statusem i komunikatem, nie pomijane.
+
+### Wyniki (13.12.2026)
+
+Oba systemy odtworzyły **18/18** przypadków z wzorami o minimalnej złożoności
+(5, 7, 8 węzłów). Mediana czasu do celu: **C++ 0,24 s**, **PySR 0,38 s**; C++
+szybszy dla sprężyny i ruchu pionowego, PySR dla oscylatora. PySR oblicza
+pojedyncze wyrażenie 2,6–3× szybciej, ale ma stały narzut (`fit` ≥ 0,27 s,
+import 4,5 s, JIT 30,4 s). Pełne zestawienie: [results/benchmark/summary.md](results/benchmark/summary.md),
+omówienie: raport i slajdy `presentation/slides_14_12.tex`.
+
+### Odtworzenie wyników
+
+```sh
+scripts/run_benchmark.sh                 # ok. 65 min; BUDGET=90 CPU=2 OUT=results/benchmark
+```
+
+Skrypt buduje wersję Release, generuje dane, zapisuje plan i `environment.txt`
+(commit, CPU, kompilator, SHA-256 danych), wykonuje mikropomiar obliczania wyrażeń
+i 36 uruchomień, a na końcu `sr_benchmark compare`, które tworzy
+`results/benchmark/runs.csv`, `summary.md` oraz tabele `report/generated/*.tex`.
+Pojedyncze uruchomienie: `build-release/sr_benchmark search PLAN DANE WYJŚCIE --only spring_clean_s0`
+albo `run_pysr.py --plan PLAN --only spring_clean_s0`.
+
+Kompilację i testy zatwierdzonej wersji w czystym katalogu sprawdza:
+
+```sh
+scripts/check_clean_build.sh
+```
 
 ## Raport
 
-`report/report.tex` zawiera cel, przegląd literatury, metody, dane, sekcje wyników,
-dyskusji i wniosków. Opisuje aktualny stan bez przypisywania implementacji C++
-nieuzyskanych wyników wyszukiwania. Dokument można otworzyć w edytorze LaTeX Codex.
+`report/report.tex` to końcowy raport w formie artykułu: przegląd literatury, cel
+i zakres, metoda, dane i protokół, wyniki 36 uruchomień, dyskusja, wnioski oraz
+instrukcja odtworzenia. Tabele wyników są wczytywane z `report/generated/`,
+które tworzy `sr_benchmark compare`, więc liczby w raporcie pochodzą wprost
+z `results/benchmark/`.
 Do kompilacji poza edytorem dostępny jest lokalny
 [Tectonic 0.17.0](https://github.com/tectonic-typesetting/tectonic/releases/tag/tectonic%400.17.0)
 w `.tools/tectonic/tectonic`. Plik binarny pochodzi z oficjalnego wydania

@@ -1,0 +1,2 @@
+system,problem,variant,seed,status,complexity,train_mse,validation_mse,search_s,time_to_target_s,stop_reason,evaluations,equation
+pysr,spring,noisy,0,ok,5,0.0008926797404150157,0.0008881033501316564,90.29100546100017,0.2750988006591797,time_limit,,(x * 2.500343414330018) + 0.7511264091034753

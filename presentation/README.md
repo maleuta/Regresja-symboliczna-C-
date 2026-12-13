@@ -1,9 +1,10 @@
-# Prezentacja 23.11.2026 — konfigurowalność i ograniczenia
+# Prezentacje: 23.11.2026 (konfigurowalność i ograniczenia) i 14.12.2026 (szablon, porównanie z PySR)
 
 | Plik | Zawartość |
 |---|---|
 | `slides.tex` | Slajdy Beamer (17 slajdów, 16:9) |
-| `slides_agh.tex` | Slajdy Marty w motywie AGH (12 slajdów, 16:9) |
+| `slides_agh.tex` | Slajdy Marty w motywie AGH (12 slajdów, 16:9), etapy 09.11–23.11 |
+| `slides_14_12.tex` | Slajdy w motywie AGH na 14.12 (14 slajdów): tylko etapy 30.11, 07.12, 14.12 — szablon, narzędzie pomiarowe, wyniki porównania z PySR z wykresami, pakiet końcowy |
 | `beamerthemeAGH.sty`, `beamercolorthemeAGH.sty`, `beamerthemeAGH.dtx` | Motyw Beamer AGH v2.0 (S. Polak, licencja LPPL 1.3c), wygenerowany z `.dtx` z repozytorium [polaksta/LaTeX](https://github.com/polaksta/LaTeX/tree/master/beamerthemeAGH) |
 | `pipeline.html` | Mapa całego procesu krok po kroku: pomiary → losowy start → pętla ewolucji → wybór wzoru; każda karta pokazuje prawdziwe dane z przebiegu |
 | `visualizer.html` | Wizualizacja przebiegu wyszukiwania; otwiera się bez internetu |
@@ -28,9 +29,11 @@ mkdir -p artifacts/presentation
 XDG_CACHE_HOME="$PWD/.cache" .tools/tectonic/tectonic --untrusted -o artifacts/presentation presentation/slides.tex
 # slajdy w motywie AGH -> artifacts/presentation/slides_agh.pdf
 XDG_CACHE_HOME="$PWD/.cache" .tools/tectonic/tectonic --untrusted -o artifacts/presentation presentation/slides_agh.tex
+# slajdy na 14.12 (etapy 30.11-14.12) -> artifacts/presentation/slides_14_12.pdf
+XDG_CACHE_HOME="$PWD/.cache" .tools/tectonic/tectonic --untrusted -o artifacts/presentation presentation/slides_14_12.tex
 ```
 
-Kontrola: `ctest --test-dir build-rel` (7/7) i otwarcie `presentation/pipeline.html` oraz `presentation/visualizer.html`
+Kontrola: `ctest --test-dir build-rel` (11/11) i otwarcie `presentation/pipeline.html` oraz `presentation/visualizer.html`
 w przeglądarce (Firefox/Chrome, plik lokalny). Jeżeli przeglądarka blokuje skrypty z pliku,
 można uruchomić `python3 -m http.server 8765 --directory presentation` i otworzyć
 `http://localhost:8765/visualizer.html`. Warto mieć PDF slajdów na pendrivie.
@@ -108,6 +111,28 @@ Terminal w katalogu repozytorium, duża czcionka. Wszystkie polecenia trwają po
 
 Plan awaryjny: jeżeli terminal zawiedzie, wystarczy sama wizualizacja (dane są zapisane),
 a jeżeli zawiedzie przeglądarka, slajdy 6, 8 i 14 pokazują te same uruchomienia.
+
+## Pokaz końcowy (14.12 / 21.12): szablon i porównanie z PySR
+
+Sprawdzony przebieg (ok. 4 minuty, Release):
+
+1. `build-rel/sr_template` — dwa szablony. Pokazać, że w `f` zostaje tylko `t`
+   (`v0` nie jest dozwolone), wynik `f = -4.905·t·t` oraz fazę `2t + 0,3` w `1.5*cos(f(t))`.
+   Ostatnia linia każdego bloku potwierdza, że struktura zewnętrzna została zachowana.
+2. Krótkie porównanie jednego przypadku na żywo (zamrożone dane z `results/benchmark/data`):
+
+   ```sh
+   build-rel/sr_benchmark plan results/benchmark/data artifacts/demo/plan.csv --budget 5 --seeds 0
+   build-rel/sr_benchmark search artifacts/demo/plan.csv results/benchmark/data artifacts/demo/cpp --only projectile_noisy_s0
+   .venv/bin/python baseline/run_pysr.py --plan artifacts/demo/plan.csv --data results/benchmark/data \
+       --output artifacts/demo/pysr --only projectile_noisy_s0      # ok. 30 s importu i rozgrzewki JIT
+   build-rel/sr_benchmark compare artifacts/demo/plan.csv results/benchmark/data artifacts/demo
+   ```
+
+   Brakujące przebiegi pozostałych 17 wierszy planu `compare` raportuje jako `missing`;
+   istotny jest wiersz `projectile noisy`.
+3. Wyniki pełnej serii: `results/benchmark/summary.md` (tabela zbiorcza, wszystkie 36 wzorów,
+   mikropomiar) i tabele 1–2 raportu.
 
 ## Możliwe pytania
 

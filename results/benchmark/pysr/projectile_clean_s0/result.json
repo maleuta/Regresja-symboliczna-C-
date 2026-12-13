@@ -1,0 +1,66 @@
+{
+  "run": "projectile_clean_s0",
+  "plan": {
+    "problem": "projectile",
+    "variant": "clean",
+    "seed": 0,
+    "budget_s": 90.0,
+    "max_size": 20,
+    "max_depth": 8,
+    "binary": [
+      "+",
+      "-",
+      "*",
+      "/"
+    ],
+    "unary": [],
+    "target_loss": 2.162189906043447e-09,
+    "run": "projectile_clean_s0"
+  },
+  "equation": "(v0 + (t * -4.905)) * t",
+  "complexity": 7,
+  "train_mse": 1.4686660273410964e-30,
+  "validation_mse": 1.6953118706090168e-30,
+  "search_fit_s": 90.31799316499928,
+  "time_to_target_s": 0.3295431137084961,
+  "startup_s": 4.49779371799923,
+  "warmup_fit_s": {
+    "+ - * /": 27.344567902000563,
+    "+ - * / cos": 3.071543292999195
+  },
+  "timing_note": "search_fit_s and time_to_target_s are measured from the start of fit (Python overhead included); import and JIT warm-up are excluded",
+  "data_sha256": {
+    "train": "0e05516cc65b3589be20886705ac1876aa453792ef6f232b26a95e3d1e72ef90",
+    "validation": "a07f00ec2578509757d7be0576a8ef5d48194744232b5684882a4a4b719a9f7e",
+    "test": "26bfe63657bb9e76f104e91b0b51b811c616300f5d2c8dc854d86fbf96d6fb09"
+  },
+  "versions": {
+    "python": "3.12.15",
+    "pysr": "2.7.2",
+    "numpy": "2.5.4",
+    "julia": "1.13.2",
+    "symbolic_regression": "2.7.2"
+  },
+  "settings": {
+    "binary_operators": [
+      "+",
+      "-",
+      "*",
+      "/"
+    ],
+    "unary_operators": [],
+    "maxsize": 20,
+    "maxdepth": 8,
+    "elementwise_loss": "L2DistLoss()",
+    "precision": 64,
+    "parallelism": "serial",
+    "deterministic": true,
+    "random_state": 0,
+    "batching": false,
+    "warm_start": false,
+    "progress": false,
+    "verbosity": 0,
+    "niterations": 1000000,
+    "timeout_in_seconds": 90.0
+  }
+}

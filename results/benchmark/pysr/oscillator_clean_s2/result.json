@@ -1,0 +1,70 @@
+{
+  "run": "oscillator_clean_s2",
+  "plan": {
+    "problem": "oscillator",
+    "variant": "clean",
+    "seed": 2,
+    "budget_s": 90.0,
+    "max_size": 20,
+    "max_depth": 8,
+    "binary": [
+      "+",
+      "-",
+      "*",
+      "/"
+    ],
+    "unary": [
+      "cos"
+    ],
+    "target_loss": 9.582094504071779e-11,
+    "run": "oscillator_clean_s2"
+  },
+  "equation": "cos((t + t) + 0.2999999999999124) * 1.4999999999999243",
+  "complexity": 8,
+  "train_mse": 1.0956320184634261e-26,
+  "validation_mse": 1.080263527725668e-26,
+  "search_fit_s": 90.41359403899878,
+  "time_to_target_s": 0.4288945198059082,
+  "startup_s": 4.49779371799923,
+  "warmup_fit_s": {
+    "+ - * /": 27.344567902000563,
+    "+ - * / cos": 3.071543292999195
+  },
+  "timing_note": "search_fit_s and time_to_target_s are measured from the start of fit (Python overhead included); import and JIT warm-up are excluded",
+  "data_sha256": {
+    "train": "1d22573125f863f2c38d06b9c60cc634eedd6d1c19c3718938bdff7ff977f5a6",
+    "validation": "4575af480c6b1725e46781c00e91febac08de6265b2781c847db5051f07c935e",
+    "test": "d0a62147c2a7284c989da7c40078fdbc5f6a21ff9282417d0419ff3ffe2fe8ed"
+  },
+  "versions": {
+    "python": "3.12.15",
+    "pysr": "2.7.2",
+    "numpy": "2.5.4",
+    "julia": "1.13.2",
+    "symbolic_regression": "2.7.2"
+  },
+  "settings": {
+    "binary_operators": [
+      "+",
+      "-",
+      "*",
+      "/"
+    ],
+    "unary_operators": [
+      "cos"
+    ],
+    "maxsize": 20,
+    "maxdepth": 8,
+    "elementwise_loss": "L2DistLoss()",
+    "precision": 64,
+    "parallelism": "serial",
+    "deterministic": true,
+    "random_state": 2,
+    "batching": false,
+    "warm_start": false,
+    "progress": false,
+    "verbosity": 0,
+    "niterations": 1000000,
+    "timeout_in_seconds": 90.0
+  }
+}

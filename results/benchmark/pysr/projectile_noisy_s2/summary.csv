@@ -1,0 +1,2 @@
+system,problem,variant,seed,status,complexity,train_mse,validation_mse,search_s,time_to_target_s,stop_reason,evaluations,equation
+pysr,projectile,noisy,2,ok,7,0.002028045576376883,0.0018735196959635842,90.29288011800054,0.32639431953430176,time_limit,,(v0 - (t * 4.9047198464950945)) * t

@@ -1,0 +1,2 @@
+system,problem,variant,seed,status,complexity,train_mse,validation_mse,search_s,time_to_target_s,stop_reason,evaluations,equation
+cpp,oscillator,clean,1,ok,8,0,0,90.000059077000003,1.1915581719999999,time_limit,4181142,"*(cos(+(+(t, t), 0.29999999999999999)), 1.5)"

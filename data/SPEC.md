@@ -31,6 +31,12 @@ libraries: archive the generated CSVs and manifest for cross-machine comparison.
 The PySR adapter records SHA-256 hashes of the actual files it consumes.
 
 Use train for search, validation for selecting the candidate, and test once for
-the final metrics. A pilot is an environment check, not the planned 36-run
-comparison. That comparison retains three search seeds, identical operators,
-complexity limits, Float64, one CPU thread and equal timed budgets.
+the final metrics. The 36-run comparison (`scripts/run_benchmark.sh`) archives the
+exact files it used in `results/benchmark/data/` with their SHA-256 hashes in
+`results/benchmark/environment.txt`. Both systems read the frozen run list
+`results/benchmark/plan.csv` (three search seeds, identical operators, complexity
+limits, Float64, one CPU thread and equal 90 s budgets).
+
+The noiseless test file of each problem has the same inputs as the noisy one, so
+`sr_benchmark compare` also scores every prediction against the noiseless targets
+(NMSE vs truth); a law counts as recovered when that NMSE is at most 1e-5.
