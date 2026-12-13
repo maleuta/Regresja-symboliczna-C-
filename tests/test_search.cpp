@@ -430,9 +430,9 @@ void search_tests() {
     check_result_shape(first, variation, true);
     const auto& stats = first.statistics;
     check(stats.stop_reason == sr::StopReason::iterations && stats.iterations == options.iterations &&
-          stats.offspring == options.iterations * options.population_size, "Iteration stopping rule");
-    check(first.population.size() == options.population_size, "Population size is constant");
-    check(stats.loss_evaluations >= options.population_size + stats.offspring, "Every member is evaluated");
+          stats.offspring == options.iterations * options.populations * options.population_size, "Iteration stopping rule");
+    check(first.population.size() == options.populations * options.population_size, "Population size is constant");
+    check(stats.loss_evaluations >= options.populations * options.population_size + stats.offspring, "Every member is evaluated");
 
     // Fit + predict on new data: the spring law 2.5 x + 0.75 is recovered with five nodes.
     const auto& best = first.best;
@@ -479,7 +479,7 @@ void observer_tests() {
     options.observer.on_iteration = [&](const sr::IterationSnapshot& snapshot) {
         snapshot_iterations.push_back(snapshot.iterations);
         snapshot_offspring.push_back(snapshot.offspring);
-        check(snapshot.population.size() == options.population_size, "Snapshot holds the population");
+        check(snapshot.population.size() == options.populations * options.population_size, "Snapshot holds all islands");
         check(!snapshot.front.empty(), "Snapshot holds the Pareto front");
         hall.clear();
         for (std::size_t i = 0; i < snapshot.hall_of_fame.size(); ++i) {
@@ -686,6 +686,48 @@ void template_tests() {
     invalid.expression_template = sr::ExpressionTemplate{E::variable("f"), ""};
     throws([&] { sr::validate(invalid, functions, train); });  // empty placeholder name
 }
+void island_tests() {
+    // Four islands share one hall of fame; migration spreads front entries between them.
+    const auto train = spring(96, 41), validation = spring(48, 42);
+    sr::FunctionRegistry functions;
+    sr::SearchOptions options;
+    options.populations = 4;
+    options.population_size = 20;
+    options.tournament_size = 6;
+    options.migration_fraction = 0.1;
+    options.iterations = 12;
+    options.seed = 8;
+    std::set<std::size_t> islands_seen;
+    bool consistent = true;
+    options.observer.on_offspring = [&](const sr::OffspringEvent& event) {
+        islands_seen.insert(event.island);
+        consistent = consistent && event.island < options.populations && event.population.size() == options.population_size &&
+                     event.replaced < options.population_size;
+    };
+    std::size_t snapshot_size = 0;
+    options.observer.on_iteration = [&](const sr::IterationSnapshot& snapshot) { snapshot_size = snapshot.population.size(); };
+    const auto result = sr::fit(train, validation, options, functions);
+    check(consistent && islands_seen.size() == options.populations, "Every island evolves; events refer to its members");
+    check(result.population.size() == options.populations * options.population_size &&
+              snapshot_size == result.population.size(), "Result and snapshots hold all islands");
+    check(result.statistics.offspring == options.iterations * options.populations * options.population_size,
+          "One iteration creates population_size offspring on every island");
+    check(result.best.train_loss < 1e-20 && result.best.complexity() == 5, "Islands find the spring law");
+    const sr::Variation variation(options, train.feature_names);
+    for (const auto& member : result.population) check(variation.admissible(member.expression), "Admissible members");
+    const auto again = sr::fit(train, validation, options, functions);
+    check(again.best.expression == result.best.expression && again.population.size() == result.population.size(),
+          "Island search is reproducible");
+
+    auto invalid = options;
+    invalid.observer = {};
+    invalid.populations = 0;
+    throws([&] { sr::validate(invalid, functions, train); });
+    invalid.populations = 2;
+    invalid.migration_fraction = 1.5;
+    throws([&] { sr::validate(invalid, functions, train); });
+}
+
 } // namespace
 
 int main() {
@@ -705,7 +747,8 @@ int main() {
         undefined_arithmetic_search_tests();
         custom_operator_search_tests();
         template_tests();
-        std::cout << "Tree editing, power, constraint, variation, optimization, search and template tests passed\n";
+        island_tests();
+        std::cout << "Tree editing, power, constraint, variation, optimization, search, template and island tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "Test failed: " << error.what() << '\n';
         return 1;

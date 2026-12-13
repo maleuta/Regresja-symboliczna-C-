@@ -12,6 +12,8 @@ using namespace detail;
 void validate(const SearchOptions& options, const FunctionRegistry& functions, const Dataset& train) {
     train.validate();
     require(options.population_size >= 2, "population_size must be at least 2");
+    require(options.populations >= 1, "populations must be at least 1");
+    require(is_probability(options.migration_fraction), "migration_fraction must be in [0, 1]");
     require(options.iterations >= 1, "iterations must be at least 1");
     require(options.tournament_size >= 1 && options.tournament_size <= options.population_size,
             "tournament_size must be in [1, population_size]");

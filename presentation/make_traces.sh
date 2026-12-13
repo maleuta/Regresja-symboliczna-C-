@@ -17,7 +17,7 @@ run() {  # id label problem variant seed iterations population [extra options...
     shift 7
     "$build/sr_search" "$data/${problem}_${variant}_train.csv" "$data/${problem}_${variant}_validation.csv" \
         "$data/${problem}_${variant}_test.csv" --seed "$seed" --iterations "$iterations" \
-        --population "$population" --label "$label" --trace "$out/$id.json" --output "$out/$id" "$@" >/dev/null
+        --population "$population" --populations 1 --label "$label" --trace "$out/$id.json" --output "$out/$id" "$@" >/dev/null
     # Plot data for the slides: zero losses (exact fits) are clamped to 1e-32 for log axes.
     awk -F, 'NR == 1 { print "offspring,loss"; next } { v = ($4 == "" || $4 + 0 < 1e-32) ? 1e-32 : $4; print $2 "," v }' \
         "$out/$id/progress.csv" > "$slides/${id}_progress.csv"

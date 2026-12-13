@@ -23,7 +23,9 @@ const std::string usage =
     "Without CSV files the clean spring problem is generated in memory.\n"
     "  --seed N              random seed (default 0)\n"
     "  --iterations N        iterations; each creates population-size offspring (default 40)\n"
-    "  --population N        population size (default 64)\n"
+    "  --population N        members of each island (default 32)\n"
+    "  --populations N       number of islands sharing one hall of fame (default 4)\n"
+    "  --migration F         share of an island replaced by Pareto-front migrants per iteration\n"
     "  --time SECONDS        wall-clock limit of the evolution\n"
     "  --target LOSS         stop when the best train loss is <= LOSS\n"
     "  --unary a,b           unary operators (default: none)\n"
@@ -42,7 +44,7 @@ const std::string usage =
     "  --trace FILE          write a JSON trace of the run for the visualizer\n"
     "  --label TEXT          name of the run stored in the trace\n";
 
-const cli::Spec spec{{"--seed", "--iterations", "--population", "--time", "--target", "--unary", "--binary", "--loss",
+const cli::Spec spec{{"--seed", "--iterations", "--population", "--populations", "--migration", "--time", "--target", "--unary", "--binary", "--loss",
                       "--max-size", "--max-depth", "--constraint", "--max-exponent", "--tournament",
                       "--win-probability", "--crossover", "--optimize", "--output", "--trace", "--label"},
                      {"--integer-exponent"}};
@@ -61,6 +63,8 @@ sr::SearchOptions parse_options(const cli::Arguments& args) {
     if (const auto v = args.value("--seed")) options.seed = parse_size(*v);
     if (const auto v = args.value("--iterations")) options.iterations = parse_size(*v);
     if (const auto v = args.value("--population")) options.population_size = parse_size(*v);
+    if (const auto v = args.value("--populations")) options.populations = parse_size(*v);
+    if (const auto v = args.value("--migration")) options.migration_fraction = parse_double(*v);
     if (const auto v = args.value("--time")) options.time_limit_seconds = parse_double(*v);
     if (const auto v = args.value("--target")) options.target_loss = parse_double(*v);
     if (const auto v = args.value("--unary")) options.unary_operators = operator_list(*v);

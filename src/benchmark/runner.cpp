@@ -110,6 +110,8 @@ void apply_setting(SearchOptions& options, const std::string& setting) {
     const auto name = setting.substr(0, equals), value = setting.substr(equals + 1);
     using text::parse_double, text::parse_size;
     if (name == "population") options.population_size = parse_size(value);
+    else if (name == "populations") options.populations = parse_size(value);
+    else if (name == "migration") options.migration_fraction = parse_double(value);
     else if (name == "parsimony") options.parsimony_scaling = parse_double(value);
     else if (name == "simplify") options.simplify = value == "1" || value == "true";
     else if (name == "optimize") options.optimize_probability = parse_double(value);

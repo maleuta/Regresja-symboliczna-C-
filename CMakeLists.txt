@@ -17,7 +17,8 @@ endif()
 # Core library: data, expressions, constraints and the search.
 add_library(sr
     src/dataset.cpp src/problems.cpp src/operators.cpp src/expression.cpp src/constraints.cpp src/text.cpp
-    src/options.cpp src/variation.cpp src/optimize.cpp src/simplify.cpp src/expression_template.cpp src/search.cpp)
+    src/options.cpp src/variation.cpp src/optimize.cpp src/simplify.cpp src/expression_template.cpp src/hall_of_fame.cpp
+    src/search.cpp)
 target_include_directories(sr PUBLIC include)
 
 # Benchmark tooling on top of the core: plan, C++ runs, scoring and reports.

@@ -50,6 +50,7 @@ struct OffspringEvent {
     const TournamentDraw& tournament;             // selected parent
     const TournamentDraw* second_tournament;      // selected second parent, crossover only
     bool hall_of_fame_updated;                    // child became the best of its complexity
+    std::size_t island = 0;                       // island of the parent; population and indices refer to it
 };
 
 // State after initialization (iterations == 0) and after each completed iteration,
@@ -58,7 +59,7 @@ struct IterationSnapshot {
     std::size_t iterations;   // completed iterations
     std::size_t offspring;    // offspring created so far
     double seconds;
-    const std::vector<Candidate>& population;
+    const std::vector<Candidate>& population;  // all islands, one after another
     std::vector<Candidate> front;         // current Pareto front (train loss)
     std::vector<Candidate> hall_of_fame;  // best member of every complexity seen, ascending complexity
 };
@@ -96,8 +97,14 @@ struct SearchOptions {
     // Results hold complete expressions (outer with the subtree); observers see learned subtrees.
     std::optional<ExpressionTemplate> expression_template;
 
-    std::size_t population_size = 64;
-    std::size_t iterations = 40;  // one iteration creates population_size offspring
+    std::size_t population_size = 32;  // members of each island
+    // Island model, as in PySR: `populations` islands evolve in turn and share one hall of fame.
+    // After each of its iterations an island replaces migration_fraction of its members by copies
+    // of random Pareto-front entries, so a structure found on one island reaches the others.
+    // populations = 1 is the plain single-population search (no migration).
+    std::size_t populations = 4;
+    double migration_fraction = 0.05;
+    std::size_t iterations = 40;  // one iteration creates population_size offspring on every island
     std::uint64_t seed = 0;
     std::optional<double> time_limit_seconds;  // wall-clock budget of the evolution
     std::optional<double> target_loss;         // stop once the best train loss is <= target
