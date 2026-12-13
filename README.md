@@ -280,14 +280,25 @@ populacja 64 osobników).
   czas do celu (mediana wśród uruchomień, które odtworzyły zależność).
 - Nieudane uruchomienia są zapisywane ze statusem i komunikatem, nie pomijane.
 
-### Wyniki (13.12.2026)
+### Wyniki (13.12.2026): trzy iteracje
 
-Oba systemy odtworzyły **18/18** przypadków z wzorami o minimalnej złożoności
-(5, 7, 8 węzłów). Mediana czasu do celu: **C++ 0,24 s**, **PySR 0,38 s**; C++
-szybszy dla sprężyny i ruchu pionowego, PySR dla oscylatora. PySR oblicza
-pojedyncze wyrażenie 2,6–3× szybciej, ale ma stały narzut (`fit` ≥ 0,27 s,
-import 4,5 s, JIT 30,4 s). Pełne zestawienie: [results/benchmark/summary.md](results/benchmark/summary.md),
-omówienie: raport i slajdy `presentation/slides_14_12.tex`.
+| | v1 | v2 | v3 (wersja bieżąca) |
+|---|---|---|---|
+| Zestaw podstawowy (3 prawa, 18 zadań): C++ / PySR | 18 / 18 | 18 / 18 | 18 / 18 |
+| Zestaw rozszerzony (9 praw, 135 zadań): C++ | 101 | 113 | **126** |
+| Zestaw rozszerzony: PySR | 122 | 121 | 123 |
+| Pojedynki C++ : PySR (test znaków *p*) | 37 : 92 (1e-6) | 67 : 58 (0,47) | **92 : 36 (8e-7)** |
+
+- **v1:** jedna populacja i przeszukiwanie współrzędnych.
+- **v2:** obliczanie kolumnami, upraszczanie, adaptacyjna kara złożoności i BFGS.
+- **v3:** model wysp (4 × 32).
+
+Ustawienia dobierano na osobnych danych deweloperskich. Wyniki: `results/v1`, `results/v2`
+oraz `results/benchmark` i `results/extended` (v3). Opis i dyskusja: raport i slajdy
+`presentation/slides_14_12.tex`.
+
+Czasy porównujemy tylko w obrębie jednej serii, bo laptop zwalnia przy długim pełnym
+obciążeniu.
 
 ### Odtworzenie wyników
 

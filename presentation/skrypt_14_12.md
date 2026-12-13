@@ -219,21 +219,53 @@ v3: `results/benchmark` i `results/extended`).
 - 4 wyspy po 32 dają 145 na 162 wobec 116 dla jednej populacji. W pojedynkach 37 do 7.
 - 8 wysp nie daje już więcej, więc wybieramy 4 × 32.
 
-## 16. Iteracja 3: wyniki
+## 16. Iteracja 3: wyniki (1 min)
 
-*(uzupełnione po zakończeniu pomiarów v3)*
+- **Trudniejsze prawa:** po dodaniu wysp C++ odtworzył **126 ze 135** praw (w v2 113). PySR w tym
+  samym pomiarze odtworzył 123.
+- **Pojedynki 92 do 36 dla C++**, p = 8·10⁻⁷. Teraz to C++ jest wyraźnie, statystycznie istotnie
+  lepszy, i to przy każdym poziomie szumu: 33:10, 30:14, 29:12.
+- Na wykresie: rezonans wrócił z 5 do 12, drgania tłumione z 8 do 12. Przy masie relatywistycznej
+  (13 wobec 9) i zasięgu rzutu (15 wobec 13) C++ jest lepszy od PySR.
+- **Proste prawa:** oba systemy 18/18, w pojedynkach 13:4 dla C++. Przy 18 pojedynkach to granica
+  istotności, więc mówimy po prostu „oba bezbłędne”.
 
-## 17. Trzy iteracje i PySR
+## 17. Trzy iteracje i PySR (1 min)
 
-*(uzupełnione po zakończeniu pomiarów v3)*
+- To jest podsumowanie całej pracy na jednym slajdzie.
+- **Lewy wykres:** ile trudniejszych praw odtworzyliśmy: 101, potem 113, potem 126. Przerywana
+  linia to PySR. Mierzyliśmy go w każdej rundzie i za każdym razem wychodziło 121–123, czyli PySR
+  jest stabilny, a zmieniał się tylko nasz program.
+- **Prawy wykres:** pojedynki z PySR.
+  - v1: przegrywaliśmy 37 do 92.
+  - v2: remis, 67 do 58, różnica nieistotna.
+  - v3: wygrywamy 92 do 36.
+- Od wyraźnej przegranej do wyraźnej wygranej w trzech krokach, z których każdy wynikał z diagnozy.
 
-## 18. Gdzie który lepszy
+## 18. Gdzie który system jest szybszy (1 min)
 
-*(uzupełnione po zakończeniu pomiarów v3)*
+- Wykres: mediana czasu do celu dla każdego prawa. Oś jest logarytmiczna, więc każda kreska to
+  10 razy więcej. Krótszy słupek oznacza szybszy system.
+- C++ jest szybszy przy 7 z 9 praw, często kilka razy:
+  - gaz: 0,2 s wobec 1,3 s;
+  - prawo Coulomba: 0,3 s wobec 1,1 s;
+  - zasięg: 3,8 s wobec 10,6 s.
+- PySR jest szybszy przy rozkładzie Gaussa (niewielka różnica) i przy rezonansie.
+- Gdzie PySR nadal jest lepszy w odtwarzaniu: drgania tłumione (14 wobec 12) i rezonans
+  (13 wobec 12). Tam są najbardziej splątane stałe. Uczciwie to pokazujemy.
+- Czas liczymy tylko z zadań, w których prawo zostało odtworzone.
 
-## 19. Odsetek rozwiązanych zadań w czasie
+## 19. Ile zadań rozwiązanych po t sekundach (1 min)
 
-*(uzupełnione po zakończeniu pomiarów v3)*
+- **Jak czytać:** na osi poziomej jest czas od startu (logarytmicznie), na pionowej odsetek ze
+  135 zadań, które system już rozwiązał. Im wyżej i bardziej w lewo krzywa, tym lepiej.
+- **C++ (niebieska)** zaczyna rozwiązywać zadania od pierwszych setnych sekundy.
+- **PySR (pomarańczowa)** pierwsze zadanie rozwiązuje dopiero po ok. 0,5 s. To stały koszt
+  uruchomienia wyszukiwania w Julii przy każdym wywołaniu, a do tego dochodzi jednorazowe 30 s
+  kompilacji przy starcie Pythona.
+- Krzywa C++ jest przez cały czas nad krzywą PySR. Po 60 s: C++ 93%, PySR 91%.
+- Uwaga: czasy porównujemy tylko w ramach jednej serii, bo w niej oba systemy działały
+  jednocześnie, w tych samych warunkach.
 
 ## 20. Porządki w kodzie (1 min)
 
@@ -256,11 +288,22 @@ v3: `results/benchmark` i `results/extended`).
 - Wszystkie pomiary można odtworzyć jednym skryptem. Zapisujemy commit, procesor, kompilator
   i sumy kontrolne danych.
 
-## 22. Wnioski
+## 22. Wnioski (1 min)
 
-*(uzupełnione po zakończeniu pomiarów v3)*
-
----
+- **Co osiągnęliśmy:** wszystkie funkcje z planu, w tym szablon wyrażenia.
+  - Na prostych prawach oba systemy są bezbłędne.
+  - Na trudniejszych przeszliśmy od przegranej 37:92, przez remis, do wygranej 92:36.
+  - Odtworzone prawa: 101 → 113 → 126 na 135, a PySR ma 123.
+- **Czego się nauczyliśmy:**
+  - Najpierw mierzyć, potem poprawiać. Każda zmiana wynikała z konkretnej diagnozy.
+  - Ustawienia dobierać na osobnych danych, żeby nie oszukiwać samych siebie.
+  - Najwięcej dały wyspy i szybkie liczenie wzorów.
+- **Ograniczenia:**
+  - Dane są syntetyczne i liczone na jednej maszynie.
+  - Laptop przy długim, pełnym obciążeniu zwalnia z powodu temperatury. Dlatego czasy porównujemy
+    tylko w ramach jednej serii, w której oba systemy działały razem.
+  - PySR działał w swoich domyślnych ustawieniach (31 wysp). Na innych ustawieniach wynik mógłby
+    być inny.
 
 ## Możliwe pytania
 

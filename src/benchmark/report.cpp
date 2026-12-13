@@ -231,7 +231,8 @@ std::pair<std::string, std::string> head_to_head_tables(const std::vector<Score>
         markdown << "| " << key << " | " << t.pairs << " | " << t.cpp << " (" << t.cpp_quality << ") | " << t.pysr << " ("
                  << t.pysr_quality << ") | " << t.ties << " | " << format(p, 2) << " |\n";
         if (key == "all") table << "\\midrule\n";
-        std::string p_text = format(p, 2);
+        // Small p values as a power of ten; others with a decimal comma.
+        std::string p_text = p < 0.001 ? tex_number(p) : format(p, 2);
         std::replace(p_text.begin(), p_text.end(), '.', ',');
         table << (labels.contains(key) ? labels.at(key) : key) << " & " << t.pairs << " & " << t.cpp << " ("
               << t.cpp_quality << ") & " << t.pysr << " (" << t.pysr_quality << ") & " << t.ties << " & " << p_text
