@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sr/dataset.hpp"
+#include "sr/operators.hpp"
 
 #include <functional>
 #include <span>
@@ -14,6 +15,8 @@ using UnaryFunction = std::function<double(double)>;
 using BinaryFunction = std::function<double(double, double)>;
 using LossFunction = std::function<double(double prediction, double target)>;
 
+// Name -> function maps. The constructor registers the built-in operators (sr::Operator) and
+// losses (sr::Loss) under their names; a name can be registered only once.
 class FunctionRegistry {
 public:
     FunctionRegistry();
@@ -23,6 +26,7 @@ public:
     const UnaryFunction& unary(const std::string& name) const;
     const BinaryFunction& binary(const std::string& name) const;
     const LossFunction& loss(const std::string& name) const;
+    const LossFunction& loss(Loss loss) const { return this->loss(name(loss)); }
 
 private:
     std::unordered_map<std::string, UnaryFunction> unary_;
@@ -38,6 +42,9 @@ public:
     static Expression variable(std::string name);
     static Expression unary(std::string name, Expression child);
     static Expression binary(std::string name, Expression left, Expression right);
+    // Built-in operators by enum; throws invalid_argument when the arity does not match.
+    static Expression unary(Operator op, Expression child);
+    static Expression binary(Operator op, Expression left, Expression right);
 
     Kind kind() const { return kind_; }
     double value() const { return value_; }
@@ -57,6 +64,9 @@ public:
     std::string to_string() const;
     // Multiline ASCII tree for terminal output and debugging; does not evaluate functions.
     std::string to_tree() const;
+
+    // Structural equality: same kinds, names and children, constants compared by exact value.
+    friend bool operator==(const Expression& a, const Expression& b);
 
 private:
     Expression(Kind kind, double value, std::string name, std::vector<Expression> children);

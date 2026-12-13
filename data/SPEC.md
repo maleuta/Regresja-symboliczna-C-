@@ -47,7 +47,7 @@ formula carries the estimation error of its fitted constants.
 ## Extended suite
 
 `build/sr_generate DIR 20261019 --suite extended` writes nine further laws
-(`extended_problems()` in `src/benchmarks.cpp`) with three noise levels: `clean`,
+(`extended_problems()` in `src/problems.cpp`) with three noise levels: `clean`,
 `noisy` (sigma = 1% of std) and `noisy10` (10%), 81 CSVs. Sizes and splits are as
 above; problem index p starts at 10, so no seed repeats a main-suite seed. The 10%
 level uses noise seed base + split + 20000.

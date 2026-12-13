@@ -13,26 +13,54 @@ Szczegółowy opis kodu i decyzji projektowych (po angielsku):
 
 | Ścieżka | Odpowiedzialność |
 |---|---|
-| `include/sr/dataset.hpp`, `src/dataset.cpp` | Dane tabelaryczne, walidacja, odczyt i zapis CSV |
-| `include/sr/expression.hpp`, `src/expression.cpp` | Drzewa wyrażeń, rejestr operatorów/loss, obliczanie, predykcja i strata |
-| `include/sr/benchmarks.hpp`, `src/benchmarks.cpp` | Definicje trzech zależności fizycznych, próbkowanie i szum |
-| `include/sr/constraints.hpp`, `src/constraints.cpp` | Limity rozmiaru, głębokości, argumentów operatorów i wykładnika potęgi |
-| `include/sr/search.hpp`, `src/search.cpp` | Konfiguracja, operatory wariacji, optymalizacja stałych, `fit` |
-| `apps/generate_data.cpp` | Generator CSV i manifestu; parametry w `data/SPEC.md` |
-| `apps/example.cpp` | Obliczanie wzoru sprężyny, wydruk drzewa oraz błędy MSE i MAE |
-| `apps/custom_functions.cpp` | Własny operator unarny, binarny i strata Huber, także w wyszukiwaniu |
-| `apps/constraints.cpp` | Sprawdzanie reguł i wyszukiwanie z ograniczeniami (projectile) |
-| `apps/search.cpp` | Program `sr_search`: dopasowanie, wybór na walidacji, test, eksport |
-| `apps/template.cpp` | Szablon `v0*t + f(t)` i `1.5*cos(f(t))`: uczone tylko poddrzewo `f` |
-| `apps/benchmark.cpp` | Program `sr_benchmark`: plan uruchomień, przebiegi C++, mikropomiar, porównanie |
-| `scripts/` | `run_benchmark.sh` (pełne porównanie), `check_clean_build.sh` (budowa HEAD w czystym katalogu) |
-| `results/benchmark/`, `results/extended/` | Plan, `environment.txt`, `runs.csv` (wszystkie metryki i wzory), `summary.md`; surowe pliki uruchomień i dane tylko lokalnie (`.gitignore`) |
-| `tests/test_sr.cpp` | Wartości wzorcowe, dziedziny, błędne CSV i powtarzalność danych |
-| `tests/test_search.cpp` | Edycja drzew, `pow`, ograniczenia, mutacje, optymalizacja, wyszukiwanie, obserwator, szablon |
-| `presentation/` | Slajdy, wizualizacja przebiegu, dane uruchomień, scenariusz pokazu |
+| **Biblioteka `sr`** (`include/sr`, `src`) | |
+| `dataset.*` | Dane tabelaryczne, walidacja, odczyt i zapis CSV |
+| `operators.*` | Wbudowane operatory i straty jako `enum class Operator` / `Loss` z nazwami i arnością |
+| `expression.*` | Drzewa wyrażeń, rejestr funkcji, `evaluate`, kolumnowy `Evaluator`, `predict`, `mean_loss` |
+| `constraints.*` | Limity rozmiaru, głębokości, argumentów operatorów i wykładnika potęgi |
+| `options.*` | `SearchOptions`, kandydaci, interfejs obserwatora, walidacja konfiguracji |
+| `variation.*` | Losowe drzewa, mutacje i krzyżowanie w granicach limitów |
+| `optimize.*` | Optymalizacja stałych: BFGS i przeszukiwanie współrzędnych |
+| `simplify.*` | Zwijanie stałych i proste tożsamości algebraiczne |
+| `expression_template.*` | Szablon ze stałą częścią zewnętrzną i jednym uczonym poddrzewem |
+| `search.*` | Pętla ewolucji, hall of fame, wybór modelu: `sr::fit` |
+| `problems.*` | Prawa fizyczne, zestawy `main`/`extended`, generowanie danych z szumem |
+| `text.*` | Parsowanie i formatowanie liczb, JSON, tabele CSV z tekstem |
+| **Narzędzia porównania** (`include/sr/benchmark`, `src/benchmark`) | `plan`, `runner` (przebiegi C++, mikropomiar), `scoring` (metryki obu systemów), `report` (tabele) |
+| **Programy** (`apps/`) | Cienkie `main`: argumenty → wywołania biblioteki → wydruk |
+| `apps/common/cli.*` | Wspólne parsowanie argumentów i obsługa błędów wszystkich programów |
+| `apps/search/` | `sr_search`: `main.cpp` (przebieg), `recorder.*` (`progress.csv`, ślad JSON), `report.*` (wydruk, `result.json`) |
+| `apps/benchmark/main.cpp` | `sr_benchmark` z poleceniami `plan`, `search`, `eval`, `compare` |
+| `apps/generate_data.cpp`, `example.cpp`, `custom_functions.cpp`, `constraints.cpp`, `template.cpp` | `sr_generate` i programy przykładowe |
+| `tests/` | `test_sr.cpp` (dane, wyrażenia, funkcje), `test_search.cpp` (wyszukiwanie i jego części) |
+| `scripts/` | `run_benchmark.sh`, `run_extended.sh` (porównania), `check_clean_build.sh` |
+| `results/` | Plany, `environment.txt`, `runs.csv`, `summary.md` (v2; wersja 1 w `results/v1/`); surowe pliki lokalnie |
 | `baseline/` | Wyłącznie adapter do uruchamiania PySR i przypięte zależności Pythona |
-| `docs/` | Harmonogram (`SEMESTER_PLAN.md`, wersja angielska), opis kodu i decyzji (`project_explanation.md`), wyjaśnienie dla początkujących, notatki z zajęć |
-| `report/report.tex`, `report/generated/` | Raport LaTeX; tabele wyników generuje `sr_benchmark compare` |
+| `presentation/`, `report/`, `docs/` | Slajdy i wizualizacje, raport LaTeX z generowanymi tabelami, dokumentacja i harmonogram |
+
+## Przepływ danych
+
+```text
+sr_generate ──> CSV (train / validation / test, z szumem i bez)        problems.cpp
+                 │
+sr_search ──────>│ read_csv ──> Dataset                                 dataset.cpp
+                 │ SearchOptions (operatory, limity, strata, ziarno)    options.hpp
+                 ▼
+          sr::fit(train, validation)                                    search.cpp
+            populacja startowa: Variation::random_tree                  variation.cpp
+            cykl: turniej ─> mutacja / krzyżowanie ─> simplify ─>       variation.cpp, simplify.cpp
+                  ocena (Evaluator, MSE) ─> optymalizacja stałych ─>    expression.cpp, optimize.cpp
+                  hall of fame ─> zastąpienie najstarszego
+            koniec: front Pareta ─> wybór na walidacji ─> SearchResult
+                 │
+                 ▼
+          predict(test) ─> wydruk, hall_of_fame.csv, result.json       apps/search/report.cpp
+
+Porównanie z PySR (scripts/run_benchmark.sh, run_extended.sh):
+  sr_benchmark plan ──> plan.csv ──┬─> sr_benchmark search (C++) ─┐    benchmark/plan.cpp, runner.cpp
+                                   └─> baseline/run_pysr.py (PySR) ┴─> summary.csv + predictions.csv
+  sr_benchmark compare ──> runs.csv, summary.md, report/generated/*.tex    benchmark/scoring.cpp, report.cpp
+```
 
 Biblioteka i generator nie wymagają zewnętrznych zależności C++.
 

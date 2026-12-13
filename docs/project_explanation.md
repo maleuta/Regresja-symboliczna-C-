@@ -37,28 +37,41 @@ benchmark tool → frozen plan → 36 runs → report).
 
 ```
 include/sr/dataset.hpp      src/dataset.cpp       Dataset, CSV read/write, validation
-include/sr/benchmarks.hpp   src/benchmarks.cpp    three physical laws, sampling, noise
-include/sr/expression.hpp   src/expression.cpp    Expression tree, FunctionRegistry, evaluate/predict/loss
+include/sr/operators.hpp    src/operators.cpp     enum class Operator / Loss: built-in names and arity
+include/sr/expression.hpp   src/expression.cpp    Expression tree, FunctionRegistry, evaluate, Evaluator, predict, loss
 include/sr/constraints.hpp  src/constraints.cpp   complexity limits and the violation() checker
-include/sr/search.hpp       src/search.cpp        options, Variation, constant optimizer, fit()
+include/sr/options.hpp      src/options.cpp       SearchOptions, Candidate, observer interface, validate()
+include/sr/variation.hpp    src/variation.cpp     random trees, mutations, crossover
+include/sr/optimize.hpp     src/optimize.cpp      constant optimization (BFGS, coordinate search)
+include/sr/simplify.hpp     src/simplify.cpp      constant folding and identities
+include/sr/expression_template.hpp  src/expression_template.cpp   fixed template with one learned subtree
+include/sr/search.hpp       src/search.cpp        evolution loop, hall of fame, model selection: fit()
+                            src/search_detail.hpp random and validation helpers shared by the search sources
+include/sr/problems.hpp     src/problems.cpp      physical laws, suites (main/extended), dataset writing
+include/sr/text.hpp         src/text.cpp          number parsing/formatting, JSON strings, CSV text tables
+include/sr/benchmark/*.hpp  src/benchmark/*.cpp   library sr_benchmark_tools: plan, runner, scoring, report
+apps/common/cli.*                                 library sr_cli: argument parsing and error handling
+apps/generate_data.cpp      sr_generate           write the datasets of a suite + manifest
 apps/example.cpp            sr_example            evaluate a given spring formula
-apps/generate_data.cpp      sr_generate           write the 18 CSV files + manifest
 apps/custom_functions.cpp   sr_custom             custom cosh/hypot/Huber, also inside the search
 apps/constraints.cpp        sr_constraints        rule checks + constrained search demo
-apps/search.cpp             sr_search             command-line symbolic regression
 apps/template.cpp           sr_template           fixed template with one learned subtree
-apps/benchmark.cpp          sr_benchmark          plan, C++ runs, microbenchmark, scoring of both systems
-scripts/run_benchmark.sh                          the whole 36-run comparison
-scripts/check_clean_build.sh                      build and test git HEAD in a fresh directory
-results/benchmark/, results/extended/              plan, environment, runs.csv, summary.md (raw per-run files local only)
+apps/search/                sr_search             main.cpp (pipeline), recorder.* (progress, trace), report.*
+apps/benchmark/main.cpp     sr_benchmark          plan | search | eval | compare, all logic in sr_benchmark_tools
 tests/test_sr.cpp           sr_tests              CSV, data, expression, custom function, loss
-tests/test_search.cpp       sr_search_tests       editing, pow, constraints, variation, optimizer, search
+tests/test_search.cpp       sr_search_tests       editing, pow, constraints, variation, optimizer, search, template
 tests/test_util.hpp                               check / near / throws helpers
+scripts/                                          run_benchmark.sh, run_extended.sh, check_clean_build.sh
+results/                                          plans, environment, runs.csv, summary.md (v2; v1 in results/v1)
 baseline/run_pysr.py                              PySR pilot and benchmark runs (Python is used only for PySR)
 presentation/                                     slides, visualizer, traces, speaker script (section 10)
 ```
 
-Dependencies only go downward: `search` → `constraints` → `expression` → `dataset`.
+Dependencies only go downward: programs → `sr_benchmark_tools` → `sr` (search → variation,
+optimize, simplify, template → options → constraints → expression → operators, dataset).
+`main` functions only parse arguments, call the library and print; the data flow is drawn
+in the README ("Przepływ danych").
+
 The library has no third-party C++ dependencies.
 
 ---
@@ -261,7 +274,7 @@ NaN exponent bound.
 
 ---
 
-## 6. Search (`search.hpp`, `search.cpp`)
+## 6. Search (`options`, `variation`, `optimize`, `simplify`, `search`)
 
 ### 6.1 Overview
 
@@ -627,7 +640,7 @@ It then checks the invariants on every front entry and population member.
 
 * **`sr_template`**: the template demo described in 6.10. It exits with an error if
   any returned candidate breaks the outer structure or uses a forbidden variable in `f`.
-* **`sr_benchmark`** (`apps/benchmark.cpp`): the measurement tool for 30.11/07.12.
+* **`sr_benchmark`** (`apps/benchmark/main.cpp` over the `sr_benchmark_tools` library): the measurement tool for 30.11/07.12.
   - `plan DATA PLAN.csv [--budget 90] [--seeds 0,1,2]` writes the frozen run list. Each
     row holds the problem, variant, seed, budget, `max_size` 20, `max_depth` 8, the
     operators and the **target loss**. The target is `1e-10·Var(y_train)` for clean
@@ -934,6 +947,8 @@ deterministically; only the timing fields change between runs.
 | Metrics computed by one C++ tool from exported predictions | each system scores itself | identical code and data for both; Python only drives PySR, as the plan requires |
 | PySR at its defaults except for the shared settings | force PySR to one population like the C++ search | compares against PySR as it is normally used; the shared settings are exactly those listed in the plan (operators, loss, limits, precision, one thread, budget) |
 | Same selection rule for both systems | PySR's own `model_selection` | otherwise selection would differ, not the search |
+| Library modules per responsibility, thin `main` functions, shared `cli` and `text` helpers (13.12) | one large source per program | the entry point and the data flow are visible; benchmark logic is testable and reused; no duplicated parsing code |
+| `enum class Operator`/`Loss` for built-ins, names kept in trees | operators only as strings; an enum in the tree nodes | one definition of the built-in names; custom functions stay possible because trees still store names |
 
 ---
 

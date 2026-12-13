@@ -14,23 +14,33 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     endif()
 endif()
 
-add_library(sr src/dataset.cpp src/benchmarks.cpp src/expression.cpp src/constraints.cpp src/search.cpp)
+# Core library: data, expressions, constraints and the search.
+add_library(sr
+    src/dataset.cpp src/problems.cpp src/operators.cpp src/expression.cpp src/constraints.cpp src/text.cpp
+    src/options.cpp src/variation.cpp src/optimize.cpp src/simplify.cpp src/expression_template.cpp src/search.cpp)
 target_include_directories(sr PUBLIC include)
 
-add_executable(sr_example apps/example.cpp)
-target_link_libraries(sr_example PRIVATE sr)
-add_executable(sr_generate apps/generate_data.cpp)
-target_link_libraries(sr_generate PRIVATE sr)
-add_executable(sr_custom apps/custom_functions.cpp)
-target_link_libraries(sr_custom PRIVATE sr)
-add_executable(sr_search apps/search.cpp)
-target_link_libraries(sr_search PRIVATE sr)
-add_executable(sr_constraints apps/constraints.cpp)
-target_link_libraries(sr_constraints PRIVATE sr)
-add_executable(sr_template apps/template.cpp)
-target_link_libraries(sr_template PRIVATE sr)
-add_executable(sr_benchmark apps/benchmark.cpp)
-target_link_libraries(sr_benchmark PRIVATE sr)
+# Benchmark tooling on top of the core: plan, C++ runs, scoring and reports.
+add_library(sr_benchmark_tools
+    src/benchmark/plan.cpp src/benchmark/runner.cpp src/benchmark/scoring.cpp src/benchmark/report.cpp)
+target_link_libraries(sr_benchmark_tools PUBLIC sr)
+
+# Command-line handling shared by the programs.
+add_library(sr_cli apps/common/cli.cpp)
+target_include_directories(sr_cli PUBLIC apps)
+
+function(sr_program name)
+    add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE sr sr_cli)
+endfunction()
+sr_program(sr_example apps/example.cpp)
+sr_program(sr_generate apps/generate_data.cpp)
+sr_program(sr_custom apps/custom_functions.cpp)
+sr_program(sr_constraints apps/constraints.cpp)
+sr_program(sr_template apps/template.cpp)
+sr_program(sr_search apps/search/main.cpp apps/search/recorder.cpp apps/search/report.cpp)
+sr_program(sr_benchmark apps/benchmark/main.cpp)
+target_link_libraries(sr_benchmark PRIVATE sr_benchmark_tools)
 
 include(CTest)
 if(BUILD_TESTING)

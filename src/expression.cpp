@@ -97,35 +97,37 @@ void append_tree(std::ostream& output, const Expression& expression, const std::
 
 } // namespace
 
+// Built-in names cannot be registered twice, so a built-in name always means this function; the
+// column-wise Evaluator relies on that and runs the same arithmetic as plain loops.
 FunctionRegistry::FunctionRegistry() {
-    add_binary("+", [](double a, double b) { return a + b; });
-    add_binary("-", [](double a, double b) { return a - b; });
-    add_binary("*", [](double a, double b) { return a * b; });
-    add_binary("/", [](double a, double b) {
+    add_binary(name(Operator::add), [](double a, double b) { return a + b; });
+    add_binary(name(Operator::subtract), [](double a, double b) { return a - b; });
+    add_binary(name(Operator::multiply), [](double a, double b) { return a * b; });
+    add_binary(name(Operator::divide), [](double a, double b) {
         if (b == 0) throw std::domain_error("Division by zero");
         return a / b;
     });
     // Power is defined only where the real result exists; see README for the exact domain.
-    add_binary("pow", [](double base, double exponent) {
+    add_binary(name(Operator::power), [](double base, double exponent) {
         if (base == 0 && exponent < 0) throw std::domain_error("Zero raised to a negative power");
         if (base < 0 && std::trunc(exponent) != exponent) {
             throw std::domain_error("Negative base raised to a non-integer power");
         }
         return std::pow(base, exponent);
     });
-    add_unary("sin", [](double x) { return std::sin(x); });
-    add_unary("cos", [](double x) { return std::cos(x); });
-    add_unary("square", [](double x) { return x * x; });
+    add_unary(name(Operator::sin), [](double x) { return std::sin(x); });
+    add_unary(name(Operator::cos), [](double x) { return std::cos(x); });
+    add_unary(name(Operator::square), [](double x) { return x * x; });
     // exp overflow, sqrt of a negative number and log of a nonpositive one give nonfinite
     // results, which evaluation reports as domain_error (like PySR's NaN -> infinite loss).
-    add_unary("exp", [](double x) { return std::exp(x); });
-    add_unary("sqrt", [](double x) { return std::sqrt(x); });
-    add_unary("log", [](double x) { return std::log(x); });
-    add_loss("mse", [](double prediction, double target) {
+    add_unary(name(Operator::exp), [](double x) { return std::exp(x); });
+    add_unary(name(Operator::sqrt), [](double x) { return std::sqrt(x); });
+    add_unary(name(Operator::log), [](double x) { return std::log(x); });
+    add_loss(name(Loss::mse), [](double prediction, double target) {
         const double difference = prediction - target;
         return difference * difference;
     });
-    add_loss("mae", [](double prediction, double target) { return std::abs(prediction - target); });
+    add_loss(name(Loss::mae), [](double prediction, double target) { return std::abs(prediction - target); });
 }
 
 void FunctionRegistry::add_unary(std::string name, UnaryFunction function) {
@@ -156,6 +158,15 @@ Expression Expression::unary(std::string name, Expression child) {
 Expression Expression::binary(std::string name, Expression left, Expression right) {
     require_name(name);
     return {Kind::binary, 0, std::move(name), {std::move(left), std::move(right)}};
+}
+
+Expression Expression::unary(Operator op, Expression child) {
+    if (arity(op) != Arity::unary) throw std::invalid_argument(sr::name(op) + " is not a unary operator");
+    return unary(sr::name(op), std::move(child));
+}
+Expression Expression::binary(Operator op, Expression left, Expression right) {
+    if (arity(op) != Arity::binary) throw std::invalid_argument(sr::name(op) + " is not a binary operator");
+    return binary(sr::name(op), std::move(left), std::move(right));
 }
 
 std::size_t Expression::size() const {
@@ -235,6 +246,15 @@ std::string Expression::to_string() const {
     return name_ + "(" + children_[0].to_string() + ", " + children_[1].to_string() + ")";
 }
 
+bool operator==(const Expression& a, const Expression& b) {
+    if (a.kind_ != b.kind_ || a.name_ != b.name_ || a.children_.size() != b.children_.size()) return false;
+    if (a.kind_ == Expression::Kind::constant && !(a.value_ == b.value_)) return false;
+    for (std::size_t i = 0; i < a.children_.size(); ++i) {
+        if (a.children_[i] != b.children_[i]) return false;
+    }
+    return true;
+}
+
 std::string Expression::to_tree() const {
     std::ostringstream output;
     append_tree(output, *this, {}, true, true);
@@ -279,28 +299,30 @@ double mean_loss(std::span<const double> predictions, std::span<const double> ta
 
 namespace {
 
+// Evaluator instruction: a built-in operator, a leaf, or a custom function called through std::function.
 enum class Op {
     constant, variable, add, subtract, multiply, divide, power, sine, cosine, square, exponential, root,
     logarithm, custom_unary, custom_binary
 };
 
-Op builtin_binary(const std::string& name) {
-    if (name == "+") return Op::add;
-    if (name == "-") return Op::subtract;
-    if (name == "*") return Op::multiply;
-    if (name == "/") return Op::divide;
-    if (name == "pow") return Op::power;
-    return Op::custom_binary;
-}
-
-Op builtin_unary(const std::string& name) {
-    if (name == "sin") return Op::sine;
-    if (name == "cos") return Op::cosine;
-    if (name == "square") return Op::square;
-    if (name == "exp") return Op::exponential;
-    if (name == "sqrt") return Op::root;
-    if (name == "log") return Op::logarithm;
-    return Op::custom_unary;
+Op instruction_for(const std::string& name, Arity arity) {
+    // A custom unary function may reuse a built-in binary name (and vice versa): then it is custom.
+    const auto builtin = find_operator(name);
+    if (!builtin || sr::arity(*builtin) != arity) return arity == Arity::unary ? Op::custom_unary : Op::custom_binary;
+    switch (*builtin) {
+    case Operator::add: return Op::add;
+    case Operator::subtract: return Op::subtract;
+    case Operator::multiply: return Op::multiply;
+    case Operator::divide: return Op::divide;
+    case Operator::power: return Op::power;
+    case Operator::sin: return Op::sine;
+    case Operator::cos: return Op::cosine;
+    case Operator::square: return Op::square;
+    case Operator::exp: return Op::exponential;
+    case Operator::sqrt: return Op::root;
+    case Operator::log: return Op::logarithm;
+    }
+    throw std::logic_error("Unknown operator");
 }
 
 // Built-in names cannot be registered twice, so a built-in name always means the built-in
@@ -381,11 +403,11 @@ std::span<const double> Evaluator::predict(const Expression& expression) {
         }
         case Expression::Kind::unary:
             instruction.unary = &functions_->unary(node.name());
-            instruction.op = builtin_unary(node.name());
+            instruction.op = instruction_for(node.name(), Arity::unary);
             break;
         case Expression::Kind::binary:
             instruction.binary = &functions_->binary(node.name());
-            instruction.op = builtin_binary(node.name());
+            instruction.op = instruction_for(node.name(), Arity::binary);
             break;
         }
         program_.push_back(instruction);

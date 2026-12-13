@@ -1,11 +1,14 @@
 // Demonstrates a fixed template with one learned subtree and an explicit list of allowed variables.
-#include "sr/benchmarks.hpp"
+#include "common/cli.hpp"
+#include "sr/problems.hpp"
 #include "sr/search.hpp"
 
 #include <iostream>
 #include <set>
 #include <stdexcept>
 #include <string>
+
+using sr::Operator;
 
 namespace {
 
@@ -42,7 +45,7 @@ void run(const std::string& title, const sr::PhysicalProblem& problem, sr::Searc
     std::set<std::string> used;
     names_of(learned, used);
     const double test_mse =
-        sr::mean_loss(sr::predict(result.best.expression, functions, test), test.targets, functions.loss("mse"));
+        sr::mean_loss(sr::predict(result.best.expression, functions, test), test.targets, functions.loss(sr::Loss::mse));
     std::cout << "  learned " << shape.placeholder << " = " << learned.to_string() << "\n  model     = "
               << result.best.expression.to_string() << "\n  variables used in " << shape.placeholder << ":";
     for (const auto& name : used) std::cout << ' ' << name;
@@ -52,8 +55,11 @@ void run(const std::string& title, const sr::PhysicalProblem& problem, sr::Searc
 
 } // namespace
 
-int main() {
-    try {
+int main(int argc, char** argv) {
+    const std::string usage = "Usage: sr_template\n";
+    return cli::run(usage, [&] {
+        const cli::Arguments args(cli::arguments(argc, argv), {});
+        if (args.positional().size() > 0) throw cli::UsageError("Too many arguments");
         const auto problems = sr::physical_problems();
         sr::SearchOptions base;
         base.constraints.max_size = 9;
@@ -63,7 +69,7 @@ int main() {
         // Known kinematics v0*t, unknown gravity term learned from t only.
         auto projectile = base;
         projectile.expression_template =
-            sr::ExpressionTemplate{E::binary("+", E::binary("*", E::variable("v0"), E::variable("t")), E::variable("f"))};
+            sr::ExpressionTemplate{E::binary(Operator::add, E::binary(Operator::multiply, E::variable("v0"), E::variable("t")), E::variable("f"))};
         projectile.variables = {"t"};
         run("Projectile, y = v0*t + f(t):", problems[1], projectile);
 
@@ -71,11 +77,8 @@ int main() {
         auto oscillator = base;
         oscillator.unary_operators = {};
         oscillator.expression_template =
-            sr::ExpressionTemplate{E::binary("*", E::constant(1.5), E::unary("cos", E::variable("f")))};
+            sr::ExpressionTemplate{E::binary(Operator::multiply, E::constant(1.5), E::unary(Operator::cos, E::variable("f")))};
         oscillator.variables = {"t"};
         run("Oscillator, y = 1.5*cos(f(t)):", problems[2], oscillator);
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    });
 }

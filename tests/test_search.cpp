@@ -1,5 +1,5 @@
 // Tests for tree editing, constraints, variation operators, constant optimization and search.
-#include "sr/benchmarks.hpp"
+#include "sr/problems.hpp"
 #include "sr/constraints.hpp"
 #include "sr/search.hpp"
 #include "test_util.hpp"

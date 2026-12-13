@@ -1,5 +1,6 @@
 // Demonstrates complexity limits: rule checks on hand-written trees and a constrained search.
-#include "sr/benchmarks.hpp"
+#include "common/cli.hpp"
+#include "sr/problems.hpp"
 #include "sr/constraints.hpp"
 #include "sr/search.hpp"
 
@@ -7,20 +8,25 @@
 #include <iostream>
 #include <stdexcept>
 
+using sr::Operator;
+
 int main(int argc, char** argv) {
-    try {
-        if (argc > 2) throw std::invalid_argument("Usage: sr_constraints [PROJECTILE_TRAIN_CSV]");
-        const auto train = argc == 2 ? sr::read_csv(std::filesystem::path(argv[1]))
+    const std::string usage = "Usage: sr_constraints [PROJECTILE_TRAIN_CSV]\n";
+    return cli::run(usage, [&] {
+        const cli::Arguments args(cli::arguments(argc, argv), {});
+        if (args.positional().size() > 1) throw cli::UsageError("Too many arguments");
+        const auto train = args.positional().size() == 1 ? sr::read_csv(std::filesystem::path(args.positional(0)))
                                      : sr::generate_data(sr::physical_problems()[1], 256, 20261119);
 
         sr::SearchOptions options;
-        options.binary_operators = {"+", "-", "*", "/", "pow"};
-        options.unary_operators = {"cos"};
+        options.binary_operators = sr::names({Operator::add, Operator::subtract, Operator::multiply, Operator::divide,
+                                              Operator::power});
+        options.unary_operators = sr::names({Operator::cos});
         options.constraints.max_size = 11;
         options.constraints.max_depth = 5;
-        options.constraints.arguments["pow"] = {3, 1};   // like PySR constraints={"pow": (3, 1)}
-        options.constraints.arguments["cos"] = {3, std::nullopt};
-        options.constraints.exponent = sr::ExponentLimit{.operator_name = "pow", .max_abs_value = 3,
+        options.constraints.arguments[sr::name(Operator::power)] = {3, 1};   // like PySR constraints={"pow": (3, 1)}
+        options.constraints.arguments[sr::name(Operator::cos)] = {3, std::nullopt};
+        options.constraints.exponent = sr::ExponentLimit{.operator_name = sr::name(Operator::power), .max_abs_value = 3,
                                                          .constant_only = true, .integer_only = true};
         options.iterations = 60;
         options.seed = 1;
@@ -30,12 +36,12 @@ int main(int argc, char** argv) {
         using E = sr::Expression;
         const auto t = E::variable("t");
         const E examples[] = {
-            E::binary("pow", t, E::constant(2)),
-            E::binary("pow", t, E::constant(2.5)),
-            E::binary("pow", t, E::constant(4)),
-            E::binary("pow", t, t),
-            E::binary("pow", E::binary("+", t, E::binary("*", t, t)), E::constant(2)),
-            E::unary("cos", E::binary("*", E::constant(2), E::binary("+", t, E::constant(1)))),
+            E::binary(Operator::power, t, E::constant(2)),
+            E::binary(Operator::power, t, E::constant(2.5)),
+            E::binary(Operator::power, t, E::constant(4)),
+            E::binary(Operator::power, t, t),
+            E::binary(Operator::power, E::binary(Operator::add, t, E::binary(Operator::multiply, t, t)), E::constant(2)),
+            E::unary(Operator::cos, E::binary(Operator::multiply, E::constant(2), E::binary(Operator::add, t, E::constant(1)))),
         };
         for (const auto& example : examples) {
             const auto message = sr::violation(example, options.constraints);
@@ -59,8 +65,5 @@ int main(int argc, char** argv) {
         if (admissible != result.population.size() + result.hall_of_fame.size()) {
             throw std::logic_error("Search produced an inadmissible candidate");
         }
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    });
 }

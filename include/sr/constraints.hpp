@@ -20,7 +20,7 @@ struct ArgumentLimit {
 
 // Additional rule for the exponent (second argument) of a power operator.
 struct ExponentLimit {
-    std::string operator_name = "pow";
+    std::string operator_name = name(Operator::power);
     double max_abs_value = 3;   // bound for constant exponents: |e| <= max_abs_value
     bool constant_only = true;  // the exponent must be a constant leaf
     bool integer_only = false;  // constant exponents must be whole numbers
