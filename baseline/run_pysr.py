@@ -31,6 +31,8 @@ def arguments():
     parser.add_argument("--timeout", type=float, default=30)
     parser.add_argument("--plan", type=Path, help="benchmark mode: run every row of this plan")
     parser.add_argument("--only", help="benchmark mode: run only this run name, e.g. spring_clean_s0")
+    parser.add_argument("--shard", default="0/1",
+                        help="benchmark mode: K/N runs the plan rows with index %% N == K (parallel pinned processes)")
     parser.add_argument("--microbenchmark", type=Path, help="benchmark mode: write evaluation timings to this CSV")
     parser.add_argument("--micro-seconds", type=float, default=2)
     args = parser.parse_args()
@@ -211,7 +213,11 @@ def write_summary(directory, row, status, equation, complexity=None, train=None,
 
 
 def benchmark(args):
-    plan = [row for row in read_plan(args.plan) if args.only in (None, row["run"])]
+    shard, shards = (int(part) for part in args.shard.split("/"))
+    if shards < 1 or not 0 <= shard < shards:
+        raise ValueError("--shard expects K/N with 0 <= K < N")
+    plan = [row for index, row in enumerate(read_plan(args.plan))
+            if args.only in (None, row["run"]) and index % shards == shard]
     if not plan:
         raise ValueError("No plan row matches --only")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -231,7 +237,7 @@ def benchmark(args):
         row = next(r for r in plan if (tuple(r["binary"]), tuple(r["unary"])) == operators)
         x, y, names, _ = load(np, args.data, row["problem"], row["variant"], "train")
         started = time.perf_counter()
-        model = PySRRegressor(**search_options(row), niterations=2, run_id="warmup",
+        model = PySRRegressor(**search_options(row), niterations=2, run_id=f"warmup{shard}",
                               output_directory=str(args.output / "_warmup"),
                               early_stop_condition="(loss, complexity) -> (loss <= 0.0 && isnan(Main.sr_first_hit[]) "
                                                    "&& (Main.sr_first_hit[] = time()); false)")

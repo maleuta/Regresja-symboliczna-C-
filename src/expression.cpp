@@ -172,6 +172,11 @@ FunctionRegistry::FunctionRegistry() {
     add_unary("sin", [](double x) { return std::sin(x); });
     add_unary("cos", [](double x) { return std::cos(x); });
     add_unary("square", [](double x) { return x * x; });
+    // exp overflow, sqrt of a negative number and log of a nonpositive one give nonfinite
+    // results, which evaluation reports as domain_error (like PySR's NaN -> infinite loss).
+    add_unary("exp", [](double x) { return std::exp(x); });
+    add_unary("sqrt", [](double x) { return std::sqrt(x); });
+    add_unary("log", [](double x) { return std::log(x); });
     add_loss("mse", [](double prediction, double target) {
         const double difference = prediction - target;
         return difference * difference;

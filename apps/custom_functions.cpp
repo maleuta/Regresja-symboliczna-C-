@@ -17,14 +17,14 @@ int main(int argc, char** argv) {
 
         // User functions are registered once by name; trees refer to them like built-in operators.
         sr::FunctionRegistry functions;
-        functions.add_unary("exp", [](double x) { return std::exp(x); });
+        functions.add_unary("cosh", [](double x) { return std::cosh(x); });
         functions.add_binary("hypot", [](double a, double b) { return std::hypot(a, b); });
         functions.add_loss("huber", [](double prediction, double target) {
             constexpr double delta = 1.0;
             const double error = std::abs(prediction - target);
             return error <= delta ? 0.5 * error * error : delta * (error - 0.5 * delta);
         });
-        std::cout << "Registered: unary exp, binary hypot, loss huber\n";
+        std::cout << "Registered: unary cosh, binary hypot, loss huber\n";
 
         using E = sr::Expression;
         const auto magnitude = E::binary("hypot", E::binary("*", E::constant(3), E::variable("x")), E::constant(4));
@@ -33,9 +33,9 @@ int main(int argc, char** argv) {
                   << "x = 1 -> " << sr::evaluate(magnitude, functions, names, std::vector<double>{1}) << '\n';
 
         try {
-            sr::evaluate(E::unary("exp", E::constant(1000)), functions, {}, {});
+            sr::evaluate(E::unary("cosh", E::constant(1000)), functions, {}, {});
         } catch (const std::domain_error& error) {
-            std::cout << "\nCustom unary exp(1000) rejected: " << error.what() << '\n';
+            std::cout << "\nCustom unary cosh(1000) rejected: " << error.what() << '\n';
         }
         try {
             functions.add_loss("huber", [](double, double) { return 0.0; });
@@ -63,11 +63,11 @@ int main(int argc, char** argv) {
         }
         sr::SearchOptions options;
         options.binary_operators = {"+", "-", "*", "hypot"};
-        options.unary_operators = {"exp"};
+        options.unary_operators = {"cosh"};
         options.loss = "huber";
         options.iterations = 15;
         const auto result = sr::fit(forces, options, functions);
-        std::cout << "\nSearch for |F| from (Fx, Fy) with binary [+, -, *, hypot], unary [exp], loss huber\n";
+        std::cout << "\nSearch for |F| from (Fx, Fy) with binary [+, -, *, hypot], unary [cosh], loss huber\n";
         sr::write_hall_of_fame_csv(std::cout, result);
         std::cout << "Selected: " << result.best.expression.to_string() << " (Huber loss "
                   << result.best.train_loss << ")\nUndefined candidates rejected: "

@@ -126,10 +126,22 @@ void expression_tests() {
     throws<std::domain_error>([&] { sr::evaluate(E::unary("square", E::constant(1e308)), functions, {}, {}); });
 }
 
+void builtin_function_tests() {
+    using E = sr::Expression;
+    sr::FunctionRegistry functions;
+    near(sr::evaluate(E::unary("exp", E::constant(1)), functions, {}, {}), std::exp(1.0));
+    near(sr::evaluate(E::unary("sqrt", E::constant(2.25)), functions, {}, {}), 1.5);
+    near(sr::evaluate(E::unary("log", E::constant(std::exp(2.0))), functions, {}, {}), 2);
+    throws<std::domain_error>([&] { sr::evaluate(E::unary("exp", E::constant(1000)), functions, {}, {}); });
+    throws<std::domain_error>([&] { sr::evaluate(E::unary("sqrt", E::constant(-1)), functions, {}, {}); });
+    throws<std::domain_error>([&] { sr::evaluate(E::unary("log", E::constant(0)), functions, {}, {}); });
+    throws<std::domain_error>([&] { sr::evaluate(E::unary("log", E::constant(-2)), functions, {}, {}); });
+}
+
 void custom_function_tests() {
     using E = sr::Expression;
     sr::FunctionRegistry functions;
-    functions.add_unary("exp", [](double x) { return std::exp(x); });
+    functions.add_unary("cosh", [](double x) { return std::cosh(x); });
     functions.add_binary("hypot", [](double a, double b) { return std::hypot(a, b); });
     functions.add_binary("checked", [](double, double b) -> double {
         if (b < 0) throw std::domain_error("negative argument");
@@ -140,16 +152,16 @@ void custom_function_tests() {
     });
     const std::vector<std::string> names{"x"};
     near(sr::evaluate(E::binary("hypot", E::variable("x"), E::constant(4)), functions, names, std::vector<double>{3}), 5);
-    near(sr::evaluate(E::unary("exp", E::constant(0)), functions, {}, {}), 1);
-    near(sr::evaluate(E::binary("+", E::unary("exp", E::constant(0)), E::constant(1)), functions, {}, {}), 2);
-    throws<std::domain_error>([&] { sr::evaluate(E::unary("exp", E::constant(1000)), functions, {}, {}); });
+    near(sr::evaluate(E::unary("cosh", E::constant(0)), functions, {}, {}), 1);
+    near(sr::evaluate(E::binary("+", E::unary("cosh", E::constant(0)), E::constant(1)), functions, {}, {}), 2);
+    throws<std::domain_error>([&] { sr::evaluate(E::unary("cosh", E::constant(1000)), functions, {}, {}); });
     throws<std::domain_error>([&] { sr::evaluate(E::binary("checked", E::constant(0), E::constant(-1)), functions, {}, {}); });
     throws([&] { sr::evaluate(E::unary("hypot", E::constant(1)), functions, {}, {}); });
-    throws([&] { sr::evaluate(E::binary("exp", E::constant(1), E::constant(1)), functions, {}, {}); });
+    throws([&] { sr::evaluate(E::binary("cosh", E::constant(1), E::constant(1)), functions, {}, {}); });
     const std::vector<double> predictions{1, 5}, targets{2, 3};
     near(sr::mean_loss(predictions, targets, functions.loss("absolute_cubed")), 4.5);
     sr::FunctionRegistry independent;
-    throws([&] { independent.unary("exp"); });
+    throws([&] { independent.unary("cosh"); });
 }
 
 void loss_tests() {
@@ -174,6 +186,7 @@ int main() {
         csv_tests();
         generation_tests();
         expression_tests();
+        builtin_function_tests();
         custom_function_tests();
         loss_tests();
         std::cout << "CSV, physical data, expression, custom function and loss tests passed\n";

@@ -28,19 +28,21 @@ using Clock = std::chrono::steady_clock;
 
 constexpr const char* usage =
     "Usage:\n"
-    "  sr_benchmark plan DATA_DIR PLAN.csv [--budget S] [--seeds 0,1,2]\n"
+    "  sr_benchmark plan DATA_DIR PLAN.csv [--budget S] [--seeds 0,1,2] [--suite main|extended]\n"
     "      frozen run list: problem, variant, seed, budget, limits, operators, target loss\n"
-    "  sr_benchmark search PLAN.csv DATA_DIR OUTPUT_DIR [--only RUN]\n"
+    "  sr_benchmark search PLAN.csv DATA_DIR OUTPUT_DIR [--only RUN] [--shard K/N]\n"
     "      C++ runs, one directory per run: summary.csv, predictions.csv, hall_of_fame.csv\n"
     "  sr_benchmark eval DATA_DIR OUTPUT.csv [--seconds S]\n"
     "      expression evaluation microbenchmark on the true formulas\n"
     "  sr_benchmark compare PLAN.csv DATA_DIR RESULTS_DIR [TEX_DIR]\n"
     "      scores RESULTS_DIR/{cpp,pysr}/RUN; writes runs.csv, summary.md and LaTeX tables\n";
 
-// Search settings shared by both systems (PySR reads them from the plan).
-constexpr std::size_t max_size = 20;
-constexpr std::size_t max_depth = 8;
-constexpr double recovery_threshold = 1e-5;  // NMSE against the noiseless test targets
+// A law counts as recovered when the NMSE of the test predictions against the noiseless
+// targets is <= recovery_threshold + recovery_noise_share * (noise variance / target variance).
+// The second term allows the estimation error of fitted constants under noise: with 10% noise
+// even the true formula has an NMSE of about p/n * 1e-2. Without noise the bound is 1e-5.
+constexpr double recovery_threshold = 1e-5;
+constexpr double recovery_noise_share = 0.1;
 const std::vector<std::string> systems{"cpp", "pysr"};
 
 // ---------------------------------------------------------------- small utilities
@@ -187,21 +189,29 @@ std::vector<PlanRow> read_plan(const fs::path& path) {
     return plan;
 }
 
-void make_plan(const fs::path& data, const fs::path& path, double budget, const std::vector<std::size_t>& seeds) {
+void make_plan(const fs::path& data, const fs::path& path, double budget, const std::vector<std::size_t>& seeds,
+               bool extended) {
     auto output = open_output(path);
     output << "problem,variant,seed,budget_s,max_size,max_depth,binary,unary,target_loss\n";
-    for (const auto& problem : sr::physical_problems()) {
-        const std::string unary = problem.name == "oscillator" ? "cos" : "";
+    // Noise levels as written by sr_generate: sigma = level * std(clean train targets).
+    const std::vector<std::pair<std::string, double>> variants =
+        extended ? std::vector<std::pair<std::string, double>>{{"clean", 0}, {"noisy", 0.01}, {"noisy10", 0.1}}
+                 : std::vector<std::pair<std::string, double>>{{"clean", 0}, {"noisy", 0.01}};
+    for (const auto& problem : extended ? sr::extended_problems() : sr::physical_problems()) {
+        std::string unary;
+        for (const auto& name : problem.unary_operators) unary += (unary.empty() ? "" : " ") + name;
         // Target loss for the time-to-target measurement, reached only by a (nearly) exact formula:
         // 1e-10 of the target variance without noise, 1.5 times the noise variance with noise.
         // sigma is recomputed exactly as the generator does it, from the clean training targets.
         const auto clean = sr::read_csv(data_file(data, problem.name, "clean", "train"));
-        const double sigma = 0.01 * sr::target_standard_deviation(clean);
-        for (const std::string variant : {"clean", "noisy"}) {
-            const double target = variant == "clean" ? 1e-10 * variance(clean.targets) : 1.5 * sigma * sigma;
+        const double deviation = sr::target_standard_deviation(clean);
+        for (const auto& [variant, level] : variants) {
+            const double sigma = level * deviation;
+            const double target = level == 0 ? 1e-10 * variance(clean.targets) : 1.5 * sigma * sigma;
             for (const auto seed : seeds) {
-                output << problem.name << ',' << variant << ',' << seed << ',' << number(budget) << ',' << max_size
-                       << ',' << max_depth << ",+ - * /," << unary << ',' << number(target) << '\n';
+                output << problem.name << ',' << variant << ',' << seed << ',' << number(budget) << ','
+                       << problem.max_size << ',' << problem.max_depth << ",+ - * /," << unary << ','
+                       << number(target) << '\n';
             }
         }
     }
@@ -229,12 +239,28 @@ void write_summary(const fs::path& directory, const PlanRow& row, const RunSumma
            << (ok ? std::to_string(run.evaluations) : "") << ',' << quoted(run.equation) << '\n';
 }
 
+// Shard K/N runs the plan rows with index % N == K, so that N pinned processes share a plan.
+struct Shard {
+    std::size_t index = 0, count = 1;
+};
+
+Shard parse_shard(const std::optional<std::string>& text) {
+    if (!text) return {};
+    const auto slash = text->find('/');
+    if (slash == std::string::npos) throw std::invalid_argument("--shard expects K/N");
+    const Shard shard{to_size(text->substr(0, slash)), to_size(text->substr(slash + 1))};
+    if (shard.count == 0 || shard.index >= shard.count) throw std::invalid_argument("--shard expects 0 <= K < N");
+    return shard;
+}
+
 void search(const fs::path& plan_path, const fs::path& data, const fs::path& output_root,
-            const std::optional<std::string>& only) {
+            const std::optional<std::string>& only, Shard shard) {
     const auto plan = read_plan(plan_path);
     sr::FunctionRegistry functions;
-    for (const auto& row : plan) {
+    for (std::size_t index = 0; index < plan.size(); ++index) {
+        const auto& row = plan[index];
         if (only && row.run() != *only) continue;
+        if (index % shard.count != shard.index) continue;
         const auto directory = output_root / row.run();
         fs::create_directories(directory);
         std::cout << row.run() << ": " << std::flush;
@@ -365,8 +391,9 @@ Score score(const std::string& system, const PlanRow& row, const fs::path& data,
     const auto truth = sr::read_csv(data_file(data, row.problem, "clean", "test"));
     const auto predictions = sr::read_csv(directory / "predictions.csv", "prediction");
     if (predictions.targets.size() != test.targets.size()) throw std::runtime_error("Prediction count differs: " + row.run());
-    double test_sum = 0, truth_sum = 0;
+    double test_sum = 0, truth_sum = 0, noise_sum = 0;
     for (std::size_t i = 0; i < test.targets.size(); ++i) {
+        noise_sum += (test.targets[i] - truth.targets[i]) * (test.targets[i] - truth.targets[i]);
         if (std::abs(predictions.inputs[i][0] - test.targets[i]) > 1e-9 * (1 + std::abs(test.targets[i]))) {
             throw std::runtime_error("Prediction rows are not in test order: " + row.run());
         }
@@ -381,7 +408,8 @@ Score score(const std::string& system, const PlanRow& row, const fs::path& data,
         result.status = "invalid_test";
         return result;
     }
-    result.recovered = result.truth_nmse <= recovery_threshold;
+    const double noise_share = noise_sum / rows / variance(truth.targets);
+    result.recovered = result.truth_nmse <= recovery_threshold + recovery_noise_share * noise_share;
     return result;
 }
 
@@ -441,7 +469,9 @@ Group summarize(const std::vector<Score>& scores, const std::string& system, con
         group.complexity.push_back(static_cast<double>(s.complexity));
         if (std::isfinite(s.time_to_target)) {
             ++group.reached;
-            group.time_to_target.push_back(s.time_to_target);
+            // With strong noise an approximate formula can also reach the target loss, so the
+            // time to target is summarized only over runs whose final formula recovered the law.
+            if (s.recovered) group.time_to_target.push_back(s.time_to_target);
         }
     }
     return group;
@@ -477,7 +507,16 @@ void compare(const fs::path& plan_path, const fs::path& data, const fs::path& re
     }
     const std::map<std::string, std::string> names{{"cpp", "C++"}, {"pysr", "PySR"}};
     const std::map<std::string, std::string> polish{
-        {"spring", "Sprężyna"}, {"projectile", "Ruch pionowy"}, {"oscillator", "Oscylator"}};
+        {"spring", "Sprężyna"}, {"projectile", "Ruch pionowy"}, {"oscillator", "Oscylator"},
+        {"ideal_gas", "Gaz doskonały"}, {"lens", "Soczewka"}, {"energy", "Energia mech."},
+        {"coulomb", "Prawo Coulomba"}, {"range", "Zasięg rzutu"}, {"relativistic", "Masa relatyw."},
+        {"gaussian", "Rozkład Gaussa"}, {"damped", "Drgania tłumione"}, {"resonance", "Rezonans"}};
+    const auto variant_label = [](const std::string& variant) -> std::string {
+        if (variant == "clean") return "bez szumu";
+        if (variant == "noisy") return "z szumem";
+        if (variant == "noisy10") return "szum 10\\%";
+        return variant;
+    };
     const auto tex_problem = [&](const std::string& problem) {
         return polish.contains(problem) ? polish.at(problem) : problem;
     };
@@ -486,8 +525,9 @@ void compare(const fs::path& plan_path, const fs::path& data, const fs::path& re
     std::ostringstream markdown;
     markdown << "# C++ vs PySR: benchmark summary\n\nGenerated by `sr_benchmark compare` from `runs.csv`. "
              << "Recovered: NMSE of test predictions against the noiseless targets <= "
-             << number(recovery_threshold, 3) << ". Target reached: best train loss <= target loss of the plan; "
-             << "time to target is the median over runs that reached it. Other medians are over completed runs.\n\n"
+             << number(recovery_threshold, 3) << " + " << number(recovery_noise_share, 3)
+             << " * noise variance / target variance. Target reached: best train loss <= target loss of the plan; "
+             << "time to target is the median over runs that reached it and recovered the law. Other medians are over completed runs.\n\n"
              << "| Problem | Variant | System | Completed | Recovered | Target reached | Median time to target [s] | "
                 "Median test MSE | Median complexity |\n|---|---|---|---|---|---|---|---|---|\n";
     std::ostringstream table;
@@ -512,7 +552,7 @@ void compare(const fs::path& plan_path, const fs::path& data, const fs::path& re
             markdown << "| " << problem << " | " << variant << " | " << names.at(system) << " | ";
             markdown_row(group);
             table << (system == systems.front() ? tex_problem(problem) : "") << " & "
-                  << (system == systems.front() ? (variant == "clean" ? "bez szumu" : "z szumem") : "") << " & "
+                  << (system == systems.front() ? variant_label(variant) : "") << " & "
                   << names.at(system) << " & ";
             tex_row(group);
         }
@@ -554,14 +594,144 @@ void compare(const fs::path& plan_path, const fs::path& data, const fs::path& re
             return std::to_string(x.complexity) + " & " + tex_number(x.test) + " & " + tex_number(x.truth_nmse) +
                    " & " + tex_seconds(x.time_to_target);
         };
-        runs << tex_problem(s.problem) << " & " << (s.variant == "clean" ? "bez" : "z") << " & " << s.seed << " & " << cells(s)
+        runs << tex_problem(s.problem) << " & " << (s.variant == "clean" ? "bez" : s.variant == "noisy" ? "z" : "10\\%") << " & " << s.seed << " & " << cells(s)
              << " & " << cells(*other) << " \\\\\n";
     }
     runs << "\\bottomrule\n\\end{tabular}\n";
 
+    // ---- Per-law table, head-to-head comparison of paired runs and time-to-target ECDF.
+    std::vector<std::string> problems;
+    for (const auto& row : plan) {
+        if (std::find(problems.begin(), problems.end(), row.problem) == problems.end()) problems.push_back(row.problem);
+    }
+    std::ostringstream analysis, problems_tex, pairs_tex;
+    analysis << "\n## Per law (all noise levels and seeds)\n\n| Law | Recovered C++ | Recovered PySR | "
+                "Median time to target C++ [s] | PySR [s] | Median complexity C++ | PySR |\n|---|---|---|---|---|---|---|\n";
+    problems_tex << "% Generated by sr_benchmark compare; do not edit.\n\\begin{tabular}{lcccccc}\n\\toprule\n"
+                 << "& \\multicolumn{2}{c}{Odtworzono} & \\multicolumn{2}{c}{Czas do celu [s]} & "
+                    "\\multicolumn{2}{c}{Złożoność} \\\\\n"
+                 << "Zależność & C++ & PySR & C++ & PySR & C++ & PySR \\\\\n\\midrule\n";
+    for (const auto& problem : problems) {
+        const auto cpp = summarize(scores, "cpp", problem, ""), pysr = summarize(scores, "pysr", problem, "");
+        analysis << "| " << problem << " | " << cpp.recovered << "/" << cpp.runs << " | " << pysr.recovered << "/"
+                 << pysr.runs << " | " << fixed(median(cpp.time_to_target), 3) << " | "
+                 << fixed(median(pysr.time_to_target), 3) << " | " << fixed(median(cpp.complexity), 0) << " | "
+                 << fixed(median(pysr.complexity), 0) << " |\n";
+        problems_tex << tex_problem(problem) << " & " << cpp.recovered << "/" << cpp.runs << " & " << pysr.recovered
+                     << "/" << pysr.runs << " & " << tex_seconds(median(cpp.time_to_target)) << " & "
+                     << tex_seconds(median(pysr.time_to_target)) << " & " << fixed(median(cpp.complexity), 0) << " & "
+                     << fixed(median(pysr.complexity), 0) << " \\\\\n";
+    }
+    const auto total_cpp = summarize(scores, "cpp", "", ""), total_pysr = summarize(scores, "pysr", "", "");
+    problems_tex << "\\midrule\nRazem & " << total_cpp.recovered << "/" << total_cpp.runs << " & "
+                 << total_pysr.recovered << "/" << total_pysr.runs << " & "
+                 << tex_seconds(median(total_cpp.time_to_target)) << " & "
+                 << tex_seconds(median(total_pysr.time_to_target)) << " & " << fixed(median(total_cpp.complexity), 0)
+                 << " & " << fixed(median(total_pysr.complexity), 0) << " \\\\\n\\bottomrule\n\\end{tabular}\n";
+
+    // Paired runs (same law, noise and seed). A system wins when it alone recovered the law; when
+    // both did, the one that reached the target loss at least 10% sooner (or alone) wins; when
+    // neither did, the one with at most half the NMSE against the truth wins. Otherwise a tie.
+    // Two-sided sign test over the decided pairs.
+    struct Tally { std::size_t pairs = 0, cpp = 0, pysr = 0, ties = 0, cpp_quality = 0, pysr_quality = 0; };
+    std::map<std::string, Tally> tallies;
+    std::vector<std::string> variant_order;
+    for (const auto& s : scores) {
+        if (s.system != "cpp") continue;
+        const auto other = std::find_if(scores.begin(), scores.end(), [&](const Score& o) {
+            return o.system == "pysr" && o.run == s.run;
+        });
+        if (other == scores.end()) continue;
+        const auto& p = *other;
+        if (std::find(variant_order.begin(), variant_order.end(), s.variant) == variant_order.end()) {
+            variant_order.push_back(s.variant);
+        }
+        int winner = 0;  // +1 C++, -1 PySR
+        bool quality = false;
+        const bool cpp_ok = s.status == "ok" && s.recovered, pysr_ok = p.status == "ok" && p.recovered;
+        if (cpp_ok != pysr_ok) {
+            winner = cpp_ok ? 1 : -1;
+            quality = true;
+        } else if (cpp_ok) {
+            const bool a = std::isfinite(s.time_to_target), b = std::isfinite(p.time_to_target);
+            if (a && b) {
+                if (s.time_to_target * 1.1 < p.time_to_target) winner = 1;
+                else if (p.time_to_target * 1.1 < s.time_to_target) winner = -1;
+            } else if (a != b) {
+                winner = a ? 1 : -1;
+            }
+        } else if (s.status == "ok" && p.status == "ok") {
+            if (s.truth_nmse * 2 < p.truth_nmse) winner = 1;
+            else if (p.truth_nmse * 2 < s.truth_nmse) winner = -1;
+        } else if (s.status == "ok" || p.status == "ok") {
+            winner = s.status == "ok" ? 1 : -1;
+            quality = true;
+        }
+        for (const auto& key : {s.variant, std::string("all")}) {
+            auto& t = tallies[key];
+            ++t.pairs;
+            if (winner > 0) ++t.cpp;
+            if (winner < 0) ++t.pysr;
+            if (winner == 0) ++t.ties;
+            if (quality && winner > 0) ++t.cpp_quality;
+            if (quality && winner < 0) ++t.pysr_quality;
+        }
+    }
+    const auto sign_test = [](std::size_t a, std::size_t b) {
+        const std::size_t n = a + b, k = std::min(a, b);
+        if (n == 0) return 1.0;
+        double tail = 0;
+        for (std::size_t i = 0; i <= k; ++i) {
+            tail += std::exp(std::lgamma(static_cast<double>(n) + 1) - std::lgamma(static_cast<double>(i) + 1) -
+                             std::lgamma(static_cast<double>(n - i) + 1) - static_cast<double>(n) * std::log(2.0));
+        }
+        return std::min(1.0, 2 * tail);
+    };
+    analysis << "\n## Head to head (paired runs)\n\nWinner: the only system that recovered the law; if both did, "
+                "the one that reached the target loss at least 10% sooner; if neither did, the one with at most half "
+                "the NMSE against the truth. p: two-sided sign test over decided pairs.\n\n"
+                "| Noise | Pairs | C++ wins (by recovery) | PySR wins (by recovery) | Ties | p |\n|---|---|---|---|---|---|\n";
+    pairs_tex << "% Generated by sr_benchmark compare; do not edit.\n\\begin{tabular}{lccccc}\n\\toprule\n"
+              << "Szum & Pary & C++ lepszy & PySR lepszy & Remis & $p$ \\\\\n\\midrule\n";
+    variant_order.push_back("all");
+    for (const auto& key : variant_order) {
+        const auto& t = tallies[key];
+        const double pvalue = sign_test(t.cpp, t.pysr);
+        analysis << "| " << key << " | " << t.pairs << " | " << t.cpp << " (" << t.cpp_quality << ") | " << t.pysr << " ("
+                 << t.pysr_quality << ") | " << t.ties << " | " << number(pvalue, 2) << " |\n";
+        if (key == "all") pairs_tex << "\\midrule\n";
+        auto label = key == "all" ? std::string("razem") : key == "clean" ? std::string("0\\%")
+                   : key == "noisy" ? std::string("1\\%") : key == "noisy10" ? std::string("10\\%") : key;
+        std::string p_text = number(pvalue, 2);
+        std::replace(p_text.begin(), p_text.end(), '.', ',');
+        pairs_tex << label << " & " << t.pairs << " & " << t.cpp << " (" << t.cpp_quality << ") & " << t.pysr << " ("
+                  << t.pysr_quality << ") & " << t.ties << " & " << p_text << " \\\\\n";
+    }
+    pairs_tex << "\\bottomrule\n\\end{tabular}\n";
+    {
+        // Fraction of all runs of a system that recovered the law and reached the target loss by time t.
+        auto output = open_output(results / "ecdf.csv");
+        output << "system,time_to_target_s,fraction\n";
+        for (const auto& system : systems) {
+            std::vector<double> times;
+            std::size_t total = 0;
+            for (const auto& s : scores) {
+                if (s.system != system) continue;
+                ++total;
+                if (s.status == "ok" && s.recovered && std::isfinite(s.time_to_target)) times.push_back(s.time_to_target);
+            }
+            std::sort(times.begin(), times.end());
+            for (std::size_t i = 0; i < times.size(); ++i) {
+                output << system << ',' << number(times[i], 6) << ','
+                       << number(static_cast<double>(i + 1) / static_cast<double>(total), 6) << '\n';
+            }
+        }
+    }
+
     {
         auto output = open_output(results / "summary.md");
-        output << markdown.str();
+        output << markdown.str().substr(0, markdown.str().find("\n## All runs")) << analysis.str()
+               << markdown.str().substr(markdown.str().find("\n## All runs"));
         if (fs::exists(results / "microbenchmark_cpp.csv")) {
             output << "\n## Expression evaluation microbenchmark\n\n| System | Problem | Nodes | ns per row |\n|---|---|---|---|\n";
             for (const auto* file : {"microbenchmark_cpp.csv", "microbenchmark_pysr.csv"}) {
@@ -578,8 +748,12 @@ void compare(const fs::path& plan_path, const fs::path& data, const fs::path& re
         output << table.str();
         auto per_run = open_output(*tex / "runs_table.tex");
         per_run << runs.str();
+        auto per_law = open_output(*tex / "problems_table.tex");
+        per_law << problems_tex.str();
+        auto pairs = open_output(*tex / "head_to_head.tex");
+        pairs << pairs_tex.str();
     }
-    std::cout << markdown.str().substr(0, markdown.str().find("\n## All runs"));
+    std::cout << markdown.str().substr(0, markdown.str().find("\n## All runs")) << analysis.str();
 }
 
 std::vector<std::size_t> parse_seeds(const std::string& text) {
@@ -605,9 +779,11 @@ int main(int argc, char** argv) {
         if (command == "plan" && args.size() >= 3) {
             const double budget = to_double(option("--budget", 3).value_or("90"));
             if (!std::isfinite(budget) || budget <= 0) throw std::invalid_argument("--budget must be positive");
-            make_plan(args[1], args[2], budget, parse_seeds(option("--seeds", 3).value_or("0,1,2")));
+            const auto suite = option("--suite", 3).value_or("main");
+            if (suite != "main" && suite != "extended") throw std::invalid_argument("--suite main|extended");
+            make_plan(args[1], args[2], budget, parse_seeds(option("--seeds", 3).value_or("0,1,2")), suite == "extended");
         } else if (command == "search" && args.size() >= 4) {
-            search(args[1], args[2], args[3], option("--only", 4));
+            search(args[1], args[2], args[3], option("--only", 4), parse_shard(option("--shard", 4)));
         } else if (command == "eval" && args.size() >= 3) {
             eval_benchmark(args[1], args[2], to_double(option("--seconds", 3).value_or("2")));
         } else if (command == "compare" && args.size() >= 4) {
