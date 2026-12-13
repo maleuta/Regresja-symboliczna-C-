@@ -521,6 +521,76 @@ void custom_operator_search_tests() {
     check(result.statistics.failed_evaluations > 0, "Custom operator domain errors are rejected candidates");
 }
 
+
+// Variable names used anywhere in a tree.
+void names_of(const E& expression, std::set<std::string>& output) {
+    if (expression.kind() == E::Kind::variable) output.insert(expression.name());
+    for (const auto& child : expression.children()) names_of(child, output);
+}
+
+void template_tests() {
+    // Projectile: y = v0*t - 4.905*t^2. The outer part v0*t + f is fixed; f may only use t.
+    const sr::ExpressionTemplate shape{E::binary("+", E::binary("*", E::variable("v0"), E::variable("t")), E::variable("f"))};
+    const auto learned = E::binary("*", E::constant(-4.905), E::binary("*", E::variable("t"), E::variable("t")));
+    const auto full = shape.apply(learned);
+    check(full.to_string() == "+(*(v0, t), *(-4.9050000000000002, *(t, t)))", "apply fills the placeholder: " + full.to_string());
+    check(shape.match(full) && shape.match(full)->to_string() == learned.to_string(), "match recovers the subtree");
+    check(!shape.match(E::binary("-", E::binary("*", E::variable("v0"), E::variable("t")), learned)), "Changed outer operator");
+    check(!shape.match(learned), "A bare subtree does not match the template");
+    const sr::ExpressionTemplate twice{E::binary("*", E::variable("g"), E::unary("cos", E::variable("g"))), "g"};
+    check(twice.match(twice.apply(E::variable("x"))).has_value(), "Repeated placeholder with the same subtree");
+    check(!twice.match(E::binary("*", E::variable("x"), E::unary("cos", E::constant(1)))), "Repeated placeholder must agree");
+
+    const auto problem = sr::physical_problems()[1];
+    const auto train = sr::generate_data(problem, 96, 31), validation = sr::generate_data(problem, 48, 32);
+    sr::FunctionRegistry functions;
+    sr::SearchOptions options;
+    options.expression_template = shape;
+    options.variables = {"t"};
+    options.constraints.max_size = 7;
+    options.iterations = 30;
+    options.seed = 5;
+    std::size_t events = 0;
+    bool only_learned = true;
+    options.observer.on_offspring = [&](const sr::OffspringEvent& event) {
+        ++events;
+        std::set<std::string> names;
+        names_of(event.child.expression, names);
+        only_learned = only_learned && !names.contains("v0") && event.child.expression.size() <= 7;
+    };
+    sr::validate(options, functions, train);
+    const auto result = sr::fit(train, validation, options, functions);
+    check(events > 0 && only_learned, "Variation edits only the learned subtree, with allowed variables only");
+    const sr::Variation variation(options, options.variables);
+    for (const auto* group : {&result.hall_of_fame, &result.population}) {
+        for (const auto& candidate : *group) {
+            const auto subtree = shape.match(candidate.expression);
+            check(subtree.has_value(), "Result keeps the fixed outer structure: " + candidate.expression.to_string());
+            std::set<std::string> names;
+            names_of(*subtree, names);
+            check(!names.contains("v0") && variation.admissible(*subtree), "Learned subtree uses only t and obeys limits");
+        }
+    }
+    check(result.best.train_loss < 1e-20, "Template search finds -4.905 t^2: " + result.best.expression.to_string());
+    near(result.best.train_loss, sr::mean_loss(sr::predict(result.best.expression, functions, train), train.targets,
+                                               functions.loss("mse")), 0);
+    const auto again = sr::fit(train, validation, options, functions);
+    check(again.best.expression.to_string() == result.best.expression.to_string(), "Template search is reproducible");
+
+    // Invalid templates are rejected before searching.
+    auto invalid = options;
+    invalid.observer = {};
+    invalid.expression_template = sr::ExpressionTemplate{E::binary("*", E::variable("t"), E::variable("v0"))};
+    throws([&] { sr::validate(invalid, functions, train); });  // no placeholder
+    invalid.expression_template = sr::ExpressionTemplate{E::binary("*", E::variable("t"), E::variable("f")), "t"};
+    throws([&] { sr::validate(invalid, functions, train); });  // placeholder is a feature
+    invalid.expression_template = sr::ExpressionTemplate{E::binary("*", E::variable("mass"), E::variable("f"))};
+    throws([&] { sr::validate(invalid, functions, train); });  // unknown outer variable
+    invalid.expression_template = sr::ExpressionTemplate{E::unary("sinh", E::variable("f"))};
+    throws([&] { sr::validate(invalid, functions, train); });  // unregistered outer operator
+    invalid.expression_template = sr::ExpressionTemplate{E::variable("f"), ""};
+    throws([&] { sr::validate(invalid, functions, train); });  // empty placeholder name
+}
 } // namespace
 
 int main() {
@@ -537,7 +607,8 @@ int main() {
         constrained_search_tests();
         undefined_arithmetic_search_tests();
         custom_operator_search_tests();
-        std::cout << "Tree editing, power, constraint, variation, optimization and search tests passed\n";
+        template_tests();
+        std::cout << "Tree editing, power, constraint, variation, optimization, search and template tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "Test failed: " << error.what() << '\n';
         return 1;

@@ -120,7 +120,94 @@ double weight_of(const MutationWeights& weights, Variation::Mutation mutation) {
     return 0;
 }
 
+
+// Checks the fixed part of a template and counts its placeholders.
+void validate_outer(const Expression& node, const ExpressionTemplate& shape, const FunctionRegistry& functions,
+                    const std::vector<std::string>& features, std::size_t& placeholders) {
+    switch (node.kind()) {
+    case Expression::Kind::constant:
+        break;
+    case Expression::Kind::variable:
+        if (node.name() == shape.placeholder) {
+            ++placeholders;
+        } else {
+            require(contains(features, node.name()), "Template variable is not a dataset feature: " + node.name());
+        }
+        break;
+    case Expression::Kind::unary:
+        try { functions.unary(node.name()); }
+        catch (const std::invalid_argument&) { throw std::invalid_argument("Template unary operator is not registered: " + node.name()); }
+        break;
+    case Expression::Kind::binary:
+        try { functions.binary(node.name()); }
+        catch (const std::invalid_argument&) { throw std::invalid_argument("Template binary operator is not registered: " + node.name()); }
+        break;
+    }
+    for (const auto& child : node.children()) validate_outer(child, shape, functions, features, placeholders);
+}
+
+void outer_variables(const Expression& node, const std::string& placeholder, std::vector<std::string>& output) {
+    if (node.kind() == Expression::Kind::variable && node.name() != placeholder && !contains(output, node.name())) {
+        output.push_back(node.name());
+    }
+    for (const auto& child : node.children()) outer_variables(child, placeholder, output);
+}
+
+Expression substitute(const Expression& node, const std::string& placeholder, const Expression& learned) {
+    switch (node.kind()) {
+    case Expression::Kind::constant:
+        return node;
+    case Expression::Kind::variable:
+        return node.name() == placeholder ? learned : node;
+    case Expression::Kind::unary:
+        return Expression::unary(node.name(), substitute(node.children()[0], placeholder, learned));
+    case Expression::Kind::binary:
+        return Expression::binary(node.name(), substitute(node.children()[0], placeholder, learned),
+                                  substitute(node.children()[1], placeholder, learned));
+    }
+    throw std::logic_error("Unknown expression kind");
+}
+
+bool same_tree(const Expression& a, const Expression& b) {
+    if (a.kind() != b.kind() || a.name() != b.name() || a.children().size() != b.children().size()) return false;
+    if (a.kind() == Expression::Kind::constant && !(a.value() == b.value())) return false;
+    for (std::size_t i = 0; i < a.children().size(); ++i) {
+        if (!same_tree(a.children()[i], b.children()[i])) return false;
+    }
+    return true;
+}
+
+bool match_node(const Expression& pattern, const Expression& node, const std::string& placeholder,
+                std::optional<Expression>& learned) {
+    if (pattern.kind() == Expression::Kind::variable && pattern.name() == placeholder) {
+        if (!learned) {
+            learned = node;
+            return true;
+        }
+        return same_tree(*learned, node);
+    }
+    if (pattern.kind() != node.kind() || pattern.name() != node.name() ||
+        pattern.children().size() != node.children().size()) {
+        return false;
+    }
+    if (pattern.kind() == Expression::Kind::constant && !(pattern.value() == node.value())) return false;
+    for (std::size_t i = 0; i < pattern.children().size(); ++i) {
+        if (!match_node(pattern.children()[i], node.children()[i], placeholder, learned)) return false;
+    }
+    return true;
+}
+
 } // namespace
+
+// ---------------------------------------------------------------- expression template
+
+Expression ExpressionTemplate::apply(const Expression& learned) const { return substitute(outer, placeholder, learned); }
+
+std::optional<Expression> ExpressionTemplate::match(const Expression& expression) const {
+    std::optional<Expression> learned;
+    if (!match_node(outer, expression, placeholder, learned)) return std::nullopt;
+    return learned;
+}
 
 // ---------------------------------------------------------------- constant optimization
 
@@ -250,6 +337,14 @@ void validate(const SearchOptions& options, const FunctionRegistry& functions, c
     require_unique(options.variables, "variable");
     for (const auto& name : options.variables) {
         require(contains(train.feature_names, name), "Variable is not a dataset feature: " + name);
+    }
+    if (const auto& shape = options.expression_template) {
+        require(!shape->placeholder.empty(), "Template placeholder name cannot be empty");
+        require(!contains(train.feature_names, shape->placeholder),
+                "Template placeholder must not be a dataset feature: " + shape->placeholder);
+        std::size_t placeholders = 0;
+        validate_outer(shape->outer, *shape, functions, train.feature_names, placeholders);
+        require(placeholders > 0, "Template does not contain its placeholder: " + shape->placeholder);
     }
 }
 
@@ -500,10 +595,16 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
     const auto variables = options.variables.empty() ? train.feature_names : options.variables;
     if (validation) {
         validation->validate();
-        for (const auto& name : variables) {
+        auto needed = variables;
+        if (options.expression_template) {
+            outer_variables(options.expression_template->outer, options.expression_template->placeholder, needed);
+        }
+        for (const auto& name : needed) {
             require(contains(validation->feature_names, name), "Validation data lacks variable: " + name);
         }
     }
+    // With a template, candidates hold the learned subtree until the result is assembled.
+    const ExpressionTemplate* const shape = options.expression_template ? &*options.expression_template : nullptr;
     const Variation variation(options, variables);
     const LossFunction& loss = functions.loss(options.loss);
     Random random(options.seed);
@@ -514,7 +615,9 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
     const auto train_loss = [&](const Expression& expression) {
         ++statistics.loss_evaluations;
         try {
-            return mean_loss(predict(expression, functions, train), train.targets, loss);
+            const auto predictions = shape ? predict(shape->apply(expression), functions, train)
+                                           : predict(expression, functions, train);
+            return mean_loss(predictions, train.targets, loss);
         } catch (const std::domain_error&) {
             ++statistics.failed_evaluations;
             return infinity;
@@ -665,6 +768,10 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
 
     std::vector<Candidate> front = pareto_front(hall);
     if (front.empty()) throw std::runtime_error("Search found no candidate with a finite loss");
+    if (shape) {
+        for (auto& candidate : front) candidate.expression = shape->apply(candidate.expression);
+        for (auto& member : population) member.expression = shape->apply(member.expression);
+    }
     if (validation) {
         for (auto& candidate : front) {
             try {

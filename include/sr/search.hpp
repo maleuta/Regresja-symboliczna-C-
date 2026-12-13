@@ -93,6 +93,21 @@ struct SearchObserver {
     std::function<void(const IterationSnapshot&)> on_iteration;
 };
 
+// ---------------------------------------------------------------- expression template
+
+// Fixed outer structure with one learned subtree f, like PySR's TemplateExpressionSpec with a
+// single subexpression (e.g. outer = t * f). Every `placeholder` variable in `outer` stands for
+// the same learned subtree. The search never changes the outer structure or its constants.
+struct ExpressionTemplate {
+    Expression outer;
+    std::string placeholder = "f";
+
+    // `outer` with every placeholder replaced by `learned`.
+    Expression apply(const Expression& learned) const;
+    // The learned subtree if `expression` is `outer` with the same subtree at every placeholder.
+    std::optional<Expression> match(const Expression& expression) const;
+};
+
 // ---------------------------------------------------------------- search configuration
 
 // Relative frequencies of mutation kinds; kinds that cannot be applied to a tree are skipped.
@@ -110,9 +125,13 @@ struct SearchOptions {
     // there are used by the search without changing its code.
     std::vector<std::string> unary_operators;
     std::vector<std::string> binary_operators{"+", "-", "*", "/"};
-    std::vector<std::string> variables;  // empty: all dataset features
+    std::vector<std::string> variables;  // allowed variables; empty: all dataset features
     std::string loss = "mse";
     Constraints constraints;
+    // With a template only the learned subtree evolves: operators, `variables` and `constraints`
+    // apply to it, while the outer part may use any dataset feature and registered function.
+    // Results hold complete expressions (outer with the subtree); observers see learned subtrees.
+    std::optional<ExpressionTemplate> expression_template;
 
     std::size_t population_size = 64;
     std::size_t iterations = 40;  // one iteration creates population_size offspring
