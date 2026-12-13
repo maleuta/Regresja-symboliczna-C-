@@ -233,7 +233,9 @@
         oscylator & $1{,}5\cos(2t + 0{,}3)$ \\
         \bottomrule
       \end{tabular}\par\medskip
-      {\footnotesize\color{textsec} szum 0\% i 1\%, 3 ziarna\\$\Rightarrow$ 18 zadań na system}
+      {\footnotesize\color{textsec} szum 0\% i 1\%, 3 ziarna\\$\Rightarrow$ 3 $\times$ 2 $\times$ 3 = 18 zadań na system\par}
+      \bigskip
+      {\footnotesize\textbf{Zadanie} = prawo + poziom szumu + ziarno losowe. To samo prawo uruchamiamy kilka razy, bo wynik algorytmu zależy od losowania.\par}
     \end{column}
     \begin{column}{0.62\textwidth}
       \textbf{Trudniejsze} {\footnotesize\color{textsec}(nowe, wg zbioru Feynmana)}\par\smallskip
@@ -254,7 +256,7 @@
           & rezonans & $F_0\big/\sqrt{(4 - w^2)^2 + (0{,}5w)^2}$ \\
         \bottomrule
       \end{tabular}}\par\smallskip
-      {\color{textsec} szum 0, 1 i 10\%, 5 ziaren $\Rightarrow$ 135 zadań na system}
+      {\color{textsec} szum 0, 1, 10\%, 5 ziaren: 9 $\times$ 3 $\times$ 5 = 135 zadań}
     \end{column}
   \end{columns}
 \end{frame}
@@ -374,6 +376,35 @@
         \item \textbf{krok:} idziemy w tym kierunku; jeśli błąd nie spada, skracamy krok o połowę
       \end{enumerate}
       {\footnotesize\color{textsec} Stała zależna od innej przesuwa się razem z nią --- zamiast zygzaka jeden prosty ruch. Tej metody używa też PySR.\par}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 9a
+\begin{frame}{Jak działa BFGS krok po kroku}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=1.6mm,
+          stepbox/.style={rectangle, rounded corners=2pt, draw=ccpp, fill=ccpp!6, align=left,
+            font=\scriptsize, text width=50mm, inner sep=2.5pt},
+          num/.style={circle, fill=ccpp, text=white, font=\tiny\bfseries, inner sep=1.2pt}]
+        \node[stepbox] (s1) {\textbf{Nachylenie:} każdą stałą przesuwamy o maleńkie $\pm h$ i patrzymy, jak zmienia się błąd};
+        \node[stepbox, below=of s1] (s2) {\textbf{Kierunek:} nachylenie poprawione „mapą” $H$, jak stałe zależą od siebie (na początku mapa pusta)};
+        \node[stepbox, below=of s2] (s3) {\textbf{Długość kroku:} próbujemy cały krok; gdy błąd nie spada, skracamy o połowę};
+        \node[stepbox, below=of s3] (s4) {\textbf{Ruch:} wszystkie stałe zmieniają się naraz};
+        \node[stepbox, below=of s4] (s5) {\textbf{Nauka:} z tego, jak zmieniły się stałe i nachylenie, poprawiamy mapę $H$};
+        \foreach \i in {1,...,5} { \node[num, left=1.2mm of s\i] {\i}; }
+        \draw[-{Stealth[length=1.8mm]}, thick, ccpp] (s5.east) -- ++(2.5mm,0) |- (s1.east);
+        \node[font=\tiny, text=textsec, rotate=90] at ([xshift=4.2mm]$(s1.east)!0.5!(s5.east)$) {powtarzaj};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.41\textwidth}
+      \small
+      \textbf{Koniec}, gdy błąd przestaje spadać albo zużyjemy 200 obliczeń błędu; resztę budżetu dostaje stara metoda (po jednej stałej).\par\medskip
+      \textbf{Koszt:} nachylenie to 2 obliczenia błędu na stałą; dla 4 stałych krok to ok.\ 10 obliczeń.\par\medskip
+      \textbf{Po co mapa $H$?}\par
+      {\footnotesize\color{textsec} Po kilku krokach „wie”, że np.\ przy większej częstotliwości faza musi być mniejsza, i zmienia je razem --- wzdłuż doliny błędu.\par}
     \end{column}
   \end{columns}
 \end{frame}

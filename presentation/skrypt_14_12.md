@@ -78,6 +78,12 @@ v3: `results/benchmark` i `results/extended`).
   - przez pierwiastki i sinusy;
   - po drgania tłumione i rezonans, które mają po 4 stałe zależne od siebie.
 - Trzy poziomy szumu (0, 1 i 10%) i 5 ziaren, czyli 135 zadań na system.
+- **Czym jest „zadanie”:** to jedno prawo z jednym poziomem szumu i jednym ziarnem losowym.
+  Algorytm jest losowy, więc to samo prawo uruchamiamy kilka razy z różnymi ziarnami. Sprawdzamy w
+  ten sposób, czy znajduje wzór niezawodnie, a nie tylko przy szczęściu.
+  - Proste: 3 prawa × 2 poziomy szumu × 3 ziarna = 18 zadań na system.
+  - Trudniejsze: 9 × 3 × 5 = 135 zadań na system.
+  - „126 ze 135” znaczy, że w 126 uruchomieniach na 135 program znalazł prawidłowy wzór.
 - **Co to jest „zbiór Feynmana”?** (jeśli ktoś zapyta)
   - To **Feynman Symbolic Regression Database**: około 100 wzorów z „Feynmana wykładów z fizyki”
     (*The Feynman Lectures on Physics*). Zebrali je Udrescu i Tegmark w 2020 r. do testowania
@@ -158,7 +164,30 @@ v3: `results/benchmark` i `results/extended`).
 - Efekt: zależne od siebie stałe przesuwają się razem, jednym prostym ruchem. Tej samej metody
   używa PySR.
 
-## 10. Jak liczymy wzór: wiersz po wierszu czy kolumnami (1 min 30 s)
+## 10. Jak działa BFGS krok po kroku (1 min 30 s)
+
+- To jest pętla z pięciu kroków, powtarzana, dopóki błąd spada.
+  1. **Nachylenie (gradient).** Każdą stałą przesuwamy o maleńką wartość w górę i w dół (h to
+     milionowa część stałej) i liczymy błąd. Z różnicy wiemy, czy i jak mocno błąd rośnie, gdy
+     stała rośnie. Kosztuje to 2 obliczenia błędu na stałą.
+  2. **Kierunek.** Samo nachylenie mówi „w dół”, ale nie uwzględnia, że stałe zależą od siebie.
+     Dlatego mnożymy je przez „mapę” H, która opisuje te zależności. Na początku mapa jest pusta,
+     więc pierwszy krok idzie po prostu najbardziej stromo w dół.
+  3. **Długość kroku.** Próbujemy pełny krok. Jeśli błąd nie spadł wystarczająco, skracamy krok
+     o połowę i próbujemy znowu, najwyżej 20 razy.
+  4. **Ruch.** Wszystkie stałe zmieniają się jednocześnie. To jest główna różnica wobec starej
+     metody.
+  5. **Nauka.** Po ruchu patrzymy, o ile zmieniły się stałe i o ile zmieniło się nachylenie.
+     Z tych dwóch zmian poprawiamy mapę H. To jest właśnie wzór BFGS. Dzięki temu każdy kolejny
+     kierunek jest lepszy.
+- **Koniec:** gdy błąd przestaje spadać (poprawa na poziomie zaokrągleń) albo gdy zużyjemy 200
+  obliczeń błędu na jeden wzór. Resztę budżetu dostaje stara metoda, która „doszlifowuje” stałe
+  po jednej.
+- **Intuicja mapy H:** po kilku krokach metoda „wie”, że w drganiach tłumionych przy większej
+  częstotliwości faza musi być mniejsza. Następny krok zmienia więc obie razem, wzdłuż doliny
+  błędu z poprzedniego slajdu.
+
+## 11. Jak liczymy wzór: wiersz po wierszu czy kolumnami (1 min 30 s)
 
 - Przykład na slajdzie: wzór sprężyny `2,5·x + 0,75`, dane mają 256 wierszy (256 wartości `x`).
   Drzewo wzoru ma 3 węzły: `x`, mnożenie przez 2,5 i dodanie 0,75.
@@ -176,14 +205,14 @@ v3: `results/benchmark` i `results/extended`).
   - stałe poddrzewa, np. `2·3`, liczymy raz, a nie 256 razy.
 - Wyniki są bit w bit takie same jak w v1. Sprawdzają to testy na 300 losowych wzorach.
 
-## 11. O ile szybciej liczymy wzory (40 s)
+## 12. O ile szybciej liczymy wzory (40 s)
 
 - Wykres: czas policzenia jednego wiersza dla trzech wzorów, v1, v2 i PySR.
 - v2 jest 2–7 razy szybsze niż v1. Dla `+ − × /` jest szybsze niż Julia w PySR. Przy `cos` jest
   prawie równo, bo czas zabiera sam cosinus.
 - W samym wyszukiwaniu daje to 4–7 razy więcej sprawdzonych wzorów na sekundę.
 
-## 12. Jak dobieraliśmy ustawienia (1 min)
+## 13. Jak dobieraliśmy ustawienia (1 min)
 
 - Ważne, żeby nie oszukiwać samych siebie: **nie stroimy ustawień na zadaniach z pomiaru.**
 - Używamy osobnych danych „deweloperskich” (inne ziarno danych) i innych ziaren wyszukiwania.
@@ -191,7 +220,7 @@ v3: `results/benchmark` i `results/extended`).
 - Tabela pokazuje, jak kolejne zmiany podnosiły wynik: z 48 do 64 na 81.
 - Powtórzyliśmy porównanie na innych ziarnach. Nowa konfiguracja wygrała 30 do 13.
 
-## 13. Iteracja 2: wyniki (1 min)
+## 14. Iteracja 2: wyniki (1 min)
 
 - **Trudniejsze prawa:** 113 zamiast 101 odtworzonych. PySR ma 121.
   - Pojedynki 67 do 58 dla nas, ale p = 0,47, więc to **remis**, bez istotnej różnicy.
@@ -200,7 +229,7 @@ v3: `results/benchmark` i `results/extended`).
 - **Ale rezonans spadł z 12 na 5.** Sprawdziliśmy to: to nie błąd, tylko duży rozrzut. Jedna
   populacja czasem trafia, czasem nie. To prowadzi do iteracji 3.
 
-## 14. Iteracja 3: model wysp (1 min 30 s)
+## 15. Iteracja 3: model wysp (1 min 30 s)
 
 - **Co to jest:** zamiast jednej populacji 64 wzorów mamy 4 niezależne populacje po 32, czyli
   „wyspy”.
@@ -213,13 +242,13 @@ v3: `results/benchmark` i `results/extended`).
   Gdy któraś znajdzie dobrą strukturę, przez migrację trafia ona do wszystkich.
 - To jest dokładnie mechanizm, dzięki któremu PySR jest stabilny: ma 31 wysp po 27 wzorów.
 
-## 15. Ile wysp? (40 s)
+## 16. Ile wysp? (40 s)
 
 - Ten sam budżet czasu, tylko inny podział populacji. Znowu na danych deweloperskich.
 - 4 wyspy po 32 dają 145 na 162 wobec 116 dla jednej populacji. W pojedynkach 37 do 7.
 - 8 wysp nie daje już więcej, więc wybieramy 4 × 32.
 
-## 16. Iteracja 3: wyniki (1 min)
+## 17. Iteracja 3: wyniki (1 min)
 
 - **Trudniejsze prawa:** po dodaniu wysp C++ odtworzył **126 ze 135** praw (w v2 113). PySR w tym
   samym pomiarze odtworzył 123.
@@ -230,7 +259,7 @@ v3: `results/benchmark` i `results/extended`).
 - **Proste prawa:** oba systemy 18/18, w pojedynkach 13:4 dla C++. Przy 18 pojedynkach to granica
   istotności, więc mówimy po prostu „oba bezbłędne”.
 
-## 17. Trzy iteracje i PySR (1 min)
+## 18. Trzy iteracje i PySR (1 min)
 
 - To jest podsumowanie całej pracy na jednym slajdzie.
 - **Lewy wykres:** ile trudniejszych praw odtworzyliśmy: 101, potem 113, potem 126. Przerywana
@@ -242,7 +271,7 @@ v3: `results/benchmark` i `results/extended`).
   - v3: wygrywamy 92 do 36.
 - Od wyraźnej przegranej do wyraźnej wygranej w trzech krokach, z których każdy wynikał z diagnozy.
 
-## 18. Gdzie który system jest szybszy (1 min)
+## 19. Gdzie który system jest szybszy (1 min)
 
 - Wykres: mediana czasu do celu dla każdego prawa. Oś jest logarytmiczna, więc każda kreska to
   10 razy więcej. Krótszy słupek oznacza szybszy system.
@@ -255,7 +284,7 @@ v3: `results/benchmark` i `results/extended`).
   (13 wobec 12). Tam są najbardziej splątane stałe. Uczciwie to pokazujemy.
 - Czas liczymy tylko z zadań, w których prawo zostało odtworzone.
 
-## 19. Ile zadań rozwiązanych po t sekundach (1 min)
+## 20. Ile zadań rozwiązanych po t sekundach (1 min)
 
 - **Jak czytać:** na osi poziomej jest czas od startu (logarytmicznie), na pionowej odsetek ze
   135 zadań, które system już rozwiązał. Im wyżej i bardziej w lewo krzywa, tym lepiej.
@@ -267,7 +296,7 @@ v3: `results/benchmark` i `results/extended`).
 - Uwaga: czasy porównujemy tylko w ramach jednej serii, bo w niej oba systemy działały
   jednocześnie, w tych samych warunkach.
 
-## 20. Porządki w kodzie (1 min)
+## 21. Porządki w kodzie (1 min)
 
 - **Przed:** cała logika siedziała w funkcjach `main` programów, wyszukiwanie było jedną funkcją
   na 300 linii, a operatory były napisami rozsianymi po kodzie.
@@ -280,7 +309,7 @@ v3: `results/benchmark` i `results/extended`).
 - **Ważne:** porządki niczego nie zmieniły w wynikach. 58 plików wyjściowych jest identycznych
   bajt w bajt z wersją sprzed zmian.
 
-## 21. Pakiet końcowy (40 s)
+## 22. Pakiet końcowy (40 s)
 
 - Raport w LaTeX zawiera literaturę, metodę, wyniki trzech iteracji, dyskusję i wnioski.
   Tabele są generowane automatycznie z wyników.
@@ -288,7 +317,7 @@ v3: `results/benchmark` i `results/extended`).
 - Wszystkie pomiary można odtworzyć jednym skryptem. Zapisujemy commit, procesor, kompilator
   i sumy kontrolne danych.
 
-## 22. Wnioski (1 min)
+## 23. Wnioski (1 min)
 
 - **Co osiągnęliśmy:** wszystkie funkcje z planu, w tym szablon wyrażenia.
   - Na prostych prawach oba systemy są bezbłędne.
