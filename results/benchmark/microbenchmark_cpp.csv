@@ -1,0 +1,4 @@
+system,problem,nodes,rows,repeats,seconds,ns_per_row,ns_per_node
+cpp,spring,5,256,4890000,2.00002,1.59767,0.319534
+cpp,projectile,9,256,2037600,2.0001,3.83435,0.426039
+cpp,oscillator,8,256,512900,2.0002,15.2335,1.90419

@@ -3,25 +3,25 @@
 \toprule
 Zależność & Wariant & System & Odtw. & Cel & Czas do celu [s] & MSE test. & Złożoność \\
 \midrule
-Sprężyna & bez szumu & C++ & 3/3 & 3/3 & 0,004 & $0$ & 5 \\
- &  & PySR & 3/3 & 3/3 & 0,29 & $0$ & 5 \\
+Sprężyna & bez szumu & C++ & 3/3 & 3/3 & 0,001 & $0$ & 5 \\
+ &  & PySR & 3/3 & 3/3 & 0,25 & $0$ & 5 \\
 \addlinespace
-Sprężyna & z szumem & C++ & 3/3 & 3/3 & 0,004 & $1{,}1\cdot10^{-3}$ & 5 \\
- &  & PySR & 3/3 & 3/3 & 0,28 & $1{,}1\cdot10^{-3}$ & 5 \\
+Sprężyna & z szumem & C++ & 3/3 & 3/3 & 0,001 & $1{,}1\cdot10^{-3}$ & 5 \\
+ &  & PySR & 3/3 & 3/3 & 0,26 & $1{,}1\cdot10^{-3}$ & 5 \\
 \midrule
-Ruch pionowy & bez szumu & C++ & 3/3 & 3/3 & 0,13 & $1{,}6\cdot10^{-30}$ & 7 \\
+Ruch pionowy & bez szumu & C++ & 3/3 & 3/3 & 0,20 & $1{,}6\cdot10^{-30}$ & 7 \\
  &  & PySR & 3/3 & 3/3 & 0,37 & $1{,}6\cdot10^{-30}$ & 7 \\
 \addlinespace
-Ruch pionowy & z szumem & C++ & 3/3 & 3/3 & 0,35 & $1{,}9\cdot10^{-3}$ & 7 \\
- &  & PySR & 3/3 & 3/3 & 0,33 & $1{,}9\cdot10^{-3}$ & 7 \\
+Ruch pionowy & z szumem & C++ & 3/3 & 3/3 & 0,27 & $1{,}9\cdot10^{-3}$ & 7 \\
+ &  & PySR & 3/3 & 3/3 & 0,36 & $1{,}9\cdot10^{-3}$ & 7 \\
 \midrule
-Oscylator & bez szumu & C++ & 3/3 & 3/3 & 1,19 & $0$ & 8 \\
- &  & PySR & 3/3 & 3/3 & 0,43 & $1{,}1\cdot10^{-26}$ & 8 \\
+Oscylator & bez szumu & C++ & 3/3 & 3/3 & 0,22 & $0$ & 8 \\
+ &  & PySR & 3/3 & 3/3 & 0,42 & $1{,}1\cdot10^{-26}$ & 8 \\
 \addlinespace
-Oscylator & z szumem & C++ & 3/3 & 3/3 & 0,71 & $1{,}1\cdot10^{-4}$ & 8 \\
- &  & PySR & 3/3 & 3/3 & 0,39 & $1{,}1\cdot10^{-4}$ & 8 \\
+Oscylator & z szumem & C++ & 3/3 & 3/3 & 1,02 & $1{,}1\cdot10^{-4}$ & 8 \\
+ &  & PySR & 3/3 & 3/3 & 0,41 & $1{,}1\cdot10^{-4}$ & 8 \\
 \midrule
-\multicolumn{2}{l}{Razem} & C++ & 18/18 & 18/18 & 0,24 & $5{,}5\cdot10^{-5}$ & 7 \\
+\multicolumn{2}{l}{Razem} & C++ & 18/18 & 18/18 & 0,069 & $5{,}5\cdot10^{-5}$ & 7 \\
 \multicolumn{2}{l}{} & PySR & 18/18 & 18/18 & 0,38 & $5{,}5\cdot10^{-5}$ & 7 \\
 \bottomrule
 \end{tabular}
