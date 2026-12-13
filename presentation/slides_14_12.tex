@@ -1,12 +1,14 @@
-% Prezentacja postępów na 14.12.2026 w motywie AGH (beamerthemeAGH): etapy 30.11, 07.12 i 14.12.
+% Prezentacja na 14.12.2026 w motywie AGH (beamerthemeAGH): szablon wyrażenia, porównanie z PySR
+% w trzech iteracjach (v1 -> v2 -> v3), porządki w kodzie, pakiet końcowy.
 % Kontynuacja slides_agh.tex (etapy 09.11--23.11); podstaw regresji symbolicznej nie powtarzamy.
+% Tekst wystąpienia do każdego slajdu: presentation/skrypt_14_12.md.
 % Szablon Overleaf: https://www.overleaf.com/latex/templates/beamer-theme-agh/kdgyvspcfhhz
 % Kompilacja (np. na Overleafie lub lokalnie przez pdflatex):
 %   pdflatex slides_agh.tex  (x2-3 dla numeracji i paska nawigacji)
 % Lokalnie z katalogu głównego repozytorium (motyw AGH v2.0 leży obok: beamerthemeAGH.sty,
 % beamercolorthemeAGH.sty, źródło beamerthemeAGH.dtx; bez nich użyty zostanie motyw Madrid):
 %   XDG_CACHE_HOME="$PWD/.cache" .tools/tectonic/tectonic --untrusted -o artifacts/presentation presentation/slides_14_12.tex
-% Dane wykresów pochodzą z results/benchmark/runs.csv i microbenchmark_*.csv (36 uruchomień po 90 s)
+% Dane wykresów pochodzą z results/{v1,v2,benchmark,extended}/summary.md, ecdf.csv i microbenchmark_*.csv
 % i są osadzone w pliku — wystarczy sam plik .tex w projekcie z beamerthemeAGH.
 \documentclass[
   polish,
@@ -31,6 +33,7 @@
 \usepackage{pgfplots}
 \usepackage{xcolor}
 \usepackage{array}
+\usepackage{multirow}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
 \pgfplotsset{compat=1.18}
 
@@ -42,10 +45,20 @@
 \definecolor{aghfaint}{HTML}{B0B0B0}
 \definecolor{aghwash}{HTML}{F7ECEE}
 \definecolor{aghwashg}{HTML}{EAF3EE}
+% Kolory wykresów (paleta sprawdzona pod kątem daltonizmu): starsza wersja C++, bieżąca wersja C++, PySR
+\definecolor{cold}{HTML}{84B9F3}
+\definecolor{ccpp}{HTML}{1B64BE}
+\definecolor{cpysr}{HTML}{F47230}
+\definecolor{cvtwo}{HTML}{D9952B}
+\definecolor{cvthree}{HTML}{00693E}
+\definecolor{textsec}{HTML}{666666}
+\definecolor{gridline}{HTML}{E6E6E6}
 
 % Motyw AGH pochodzi z szablonu Overleaf; bez niego (np. lokalnie) użyj standardowego motywu.
 \mode<beamer>{
   \IfFileExists{beamerthemeAGH.sty}{\usetheme[margins=2em]{AGH}}{\usetheme{Madrid}}
+  % Treść odsunięta od logo AGH po lewej stronie; prawy margines węższy.
+  \setbeamersize{text margin left=5.6em, text margin right=2.2em}
   %\usetheme[dark, margins=2em]{AGH} % wersja ciemna na zaciemnioną salę
 }
 
@@ -85,409 +98,572 @@
 }
 
 \title[Regresja symboliczna w C++23]{Regresja symboliczna w C++23}
-\subtitle{Etapy 30.11, 07.12 i 14.12: szablon wyrażenia, porównanie z PySR, pakiet końcowy}
+\subtitle{Szablon wyrażenia i porównanie z PySR w trzech iteracjach}
 \author[Studio projektowe 1]{Studio projektowe 1}
 \institute[AGH]{Akademia Górniczo-Hutnicza im. Stanisława Staszica w Krakowie}
 \date{14 grudnia 2026}
 
+% Wyniki trzeciej iteracji, uzupełniane po zakończeniu pomiarów.
+\newcommand{\pending}{{\color{aghmuted}\itshape (po zakończeniu pomiarów v3)}}
+
+% Styl wykresów: cienkie słupki bez obramowań, odstęp między słupkami, jasna siatka,
+% legenda z małymi kwadratami nad wykresem, tekst w kolorach tekstu (nie serii).
+\pgfplotsset{
+  clean/.style={
+    axis lines*=left, axis line style={draw=gridline},
+    tick style={draw=none}, tick label style={font=\scriptsize, color=textsec},
+    label style={font=\scriptsize, color=textsec},
+    major grid style={draw=gridline, line width=0.4pt},
+    legend style={draw=none, fill=none, font=\scriptsize, text=textsec,
+      at={(0,1.02)}, anchor=south west, legend columns=-1,
+      /tikz/every even column/.append style={column sep=3mm}},
+    legend image code/.code={\fill[##1, draw=none] (0pt,-2.5pt) rectangle (5pt,2.5pt);},
+  },
+  % Poziome słupki: 9 praw rozszerzonego zestawu, wartości 0--15.
+  lawbars/.style={clean, xbar, width=0.95\linewidth, height=6.4cm, xmin=0, xmax=15.5,
+    xtick={0,5,10,15}, xmajorgrids, bar width=4.5pt,
+    xlabel={odtworzono (z 15 zadań)},
+    symbolic y coords={rezonans,tłumione,Gauss,relat.,zasięg,Coulomb,energia,soczewka,gaz},
+    ytick=data, enlarge y limits=0.07, y tick label style={font=\scriptsize, color=aghdark}},
+  series/.style={draw=#1, fill=#1, line width=0pt},
+}
+
 \begin{document}
 
-
-% ---------------------------------------------------------------------------- 1
+% ============================================================================ 1
 \begin{frame}
   \titlepage
 \end{frame}
 
-% ---------------------------------------------------------------------------- 2
-\begin{frame}{Stan harmonogramu i zakres dzisiejszej prezentacji}
-  \begin{columns}[T]
-    \begin{column}{0.55\textwidth}
-      \scriptsize
-      \begin{tabular}{@{}l l c@{}}
-        \toprule
-        Termin & Etap & Stan \\
-        \midrule
-        19.10--26.10 & projekt, dane, wyrażenia, CSV & \textcolor{aghgreen}{\checkmark} \\
-        09.11--23.11 & ewolucja, MVP, ograniczenia & \textcolor{aghgreen}{\checkmark} \\
-        \textbf{30.11} & \textbf{szablon, listy zmiennych, narzędzie} & \textcolor{aghgreen}{\checkmark}\,* \\
-        \textbf{07.12} & \textbf{36 uruchomień C++ vs PySR} & \textcolor{aghgreen}{\checkmark}\,* \\
-        \textbf{14.12} & \textbf{raport, czysta kompilacja, pokaz} & \textcolor{aghgreen}{\checkmark} \\
-        21.12 & prezentacja końcowa, oddanie & --- \\
-        \bottomrule
-      \end{tabular}\par\medskip
-      {\scriptsize\color{aghmuted}* zrealizowane razem z 14.12, w kolejności: szablon $\to$ narzędzie $\to$ zamrożony plan $\to$ pomiary $\to$ raport.}
-    \end{column}
-    \begin{column}{0.41\textwidth}
-      \textbf{Co pokażemy:}
-      \begin{itemize}\footnotesize
-        \item \textbf{30.11:} \texttt{sr::ExpressionTemplate} (\texttt{sr\_template}), narzędzie \texttt{sr\_benchmark} i adapter PySR czytające jeden plan
-        \item \textbf{07.12:} protokół, wyniki 36 uruchomień, czas do celu, złożoność wzorów, mikropomiar obliczania
-        \item \textbf{14.12:} raport LaTeX, odtworzenie wyników jednym skryptem, kompilacja w czystym katalogu
-      \end{itemize}
-    \end{column}
-  \end{columns}
+% ============================================================================ 2
+\begin{frame}{Co zrobiliśmy od ostatniej prezentacji}
+  \begin{enumerate}
+    \setlength{\itemsep}{6pt}
+    \item \textbf{Szablon wyrażenia} --- znaną część wzoru ustalamy, algorytm szuka tylko brakującego kawałka
+    \item \textbf{Narzędzie porównawcze} --- C++ i PySR rozwiązują te same zadania i są oceniane tym samym kodem
+    \item \textbf{Pomiary} --- 3 proste i 9 trudniejszych praw fizycznych, bez szumu i z szumem
+    \item \textbf{Iteracja 1} --- pierwsze pomiary: na trudnych prawach PySR wyraźnie lepszy
+    \item \textbf{Iteracja 2} --- szybsze liczenie wzorów i lepsze dopasowanie stałych: remis z PySR
+    \item \textbf{Iteracja 3} --- model wysp, jak w PySR: stabilniejsze wyszukiwanie
+    \item \textbf{Porządki w kodzie}, raport końcowy i odtwarzalność wyników
+  \end{enumerate}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 3
-\section{Etap 30.11: Szablon wyrażenia i narzędzie pomiarowe}
-\begin{frame}[fragile]{Etap 30.11: Szablon z jednym uczonym poddrzewem}
-  \begin{columns}[T]
-    \begin{column}{0.36\textwidth}
+% ============================================================================ 3
+\section{Szablon wyrażenia}
+\begin{frame}{Szablon wyrażenia: po co?}
+  \begin{columns}[c]
+    \begin{column}{0.48\textwidth}
+      \textbf{Problem}\par\smallskip
+      Często znamy część prawa z teorii, a nie znamy reszty.\par\smallskip
+      {\footnotesize\color{textsec} Rzut pionowy: z kinematyki wiemy, że jest składnik $v_0 t$; nie wiemy, jak działa grawitacja.\par}
+      \bigskip
+      \textbf{Rozwiązanie: szablon}\par\smallskip
+      Znaną część ustalamy, a algorytm szuka tylko brakującego kawałka $f$ --- i tylko ze zmiennych, na które pozwolimy.
+    \end{column}
+    \begin{column}{0.48\textwidth}
       \centering
-      \textbf{Szablon $h = v_0 t + f(t)$}\par\smallskip
-      \begin{tikzpicture}[level distance=10mm,
-          level 1/.style={sibling distance=24mm}, level 2/.style={sibling distance=11mm}]
+      \begin{tikzpicture}[level distance=9mm,
+          level 1/.style={sibling distance=22mm}, level 2/.style={sibling distance=10mm}]
         \node[op] {$+$}
           child { node[op] {$\times$} child { node[var] {v0} } child { node[var] {t} } }
           child { node[rectangle, rounded corners=3pt, draw=aghred, very thick, fill=aghwash,
-                       minimum width=16mm, minimum height=8mm, font=\small] (f) {$f(t)$ = ?} };
-      \end{tikzpicture}\par\smallskip
-      {\scriptsize część zewnętrzna \textbf{stała}, ewoluuje tylko \textcolor{aghred}{\textbf{f}};
-       w $f$ dozwolona wyłącznie zmienna $t$}
+                       minimum width=15mm, minimum height=7mm, font=\small] {$f(t)$ = ?} };
+      \end{tikzpicture}\par\bigskip
+      \renewcommand{\arraystretch}{1.3}
+      \begin{tabular}{@{}ll@{}}
+        \toprule
+        {\scriptsize\color{textsec}szablon} & {\scriptsize\color{textsec}znalezione $f$} \\
+        \midrule
+        $v_0 t + f(t)$ & $-4{,}905\,t^2$ \\
+        $1{,}5\cos\bigl(f(t)\bigr)$ & $2t + 0{,}3$ \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 4
+\section{Jak porównujemy z PySR}
+\begin{frame}{Jak porównujemy C++ z PySR}
+  \begin{columns}[T]
+    \begin{column}{0.40\textwidth}
+      \textbf{Warunki}\par\smallskip
+      {\footnotesize te same dane, 1 rdzeń na system, ten sam limit czasu\par}
+      \medskip
+      \textbf{Miary}\par\smallskip
+      {\footnotesize\textbf{odtworzono} --- wzór daje te same wartości co prawdziwe prawo\par\smallskip
+       \textbf{czas do celu} --- kiedy pierwszy raz pojawił się taki wzór\par}
+    \end{column}
+    \begin{column}{0.56\textwidth}
+      \textbf{Pojedynek} = to samo zadanie i to samo ziarno losowe dla obu\par\smallskip
+      \footnotesize
+      \begin{enumerate}\setlength{\itemsep}{1pt}
+        \item odtworzył tylko jeden $\to$ on wygrywa
+        \item odtworzyli obaj $\to$ wygrywa szybszy (o $\ge$10\%)
+        \item żaden $\to$ wygrywa dwa razy dokładniejszy, inaczej remis
+      \end{enumerate}
+      \renewcommand{\arraystretch}{1.2}
+      \begin{tabular}{@{}lccl@{}}
+        \toprule
+        {\scriptsize\color{textsec}zadanie (v2)} & {\scriptsize\color{textsec}C++} & {\scriptsize\color{textsec}PySR} & {\scriptsize\color{textsec}wygrywa} \\
+        \midrule
+        soczewka, bez szumu & 0,38\,s & 0,94\,s & C++ \\
+        drgania, szum 1\% & 3,6\,s & 23,9\,s & C++ \\
+        rezonans, bez szumu & nie & 22,2\,s & PySR \\
+        \bottomrule
+      \end{tabular}\par\smallskip
+      {\scriptsize\color{textsec}Test znaków: czy wynik pojedynków mógł wyjść przypadkiem ($p < 0{,}05$ --- nie).}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 5
+\begin{frame}{Zadania testowe: 12 praw fizycznych}
+  \renewcommand{\arraystretch}{1.45}
+  \begin{columns}[T]
+    \begin{column}{0.34\textwidth}
+      \textbf{Proste} {\footnotesize\color{textsec}(z planu semestru)}\par\smallskip
+      \small
+      \begin{tabular}{@{}ll@{}}
+        \toprule
+        sprężyna & $2{,}5x + 0{,}75$ \\
+        rzut pionowy & $v_0 t - 4{,}905\,t^2$ \\
+        oscylator & $1{,}5\cos(2t + 0{,}3)$ \\
+        \bottomrule
+      \end{tabular}\par\medskip
+      {\footnotesize\color{textsec} szum 0\% i 1\%, 3 ziarna\\$\Rightarrow$ 18 zadań na system}
     \end{column}
     \begin{column}{0.62\textwidth}
-\begin{lstlisting}[basicstyle=\ttfamily\tiny]
-using E = sr::Expression;
-options.expression_template = sr::ExpressionTemplate{
-  E::binary("+",
-    E::binary("*", E::variable("v0"), E::variable("t")),
-    E::variable("f"))};      // zmienna zastepcza f
-options.variables = {"t"};   // dozwolone w f
-auto r = sr::fit(train, val, options, fns);
-auto f = options.expression_template->match(r.best.expression);
-\end{lstlisting}
-      \begin{itemize}\footnotesize
-        \item kandydaci przechowują \textbf{tylko} $f$: mutacje, limity i lista zmiennych działają na $f$ --- części zewnętrznej nie da się zmienić
-        \item strata liczona dla pełnego wzoru \texttt{apply(f)}; wynik zawiera pełne wzory
-        \item jak \texttt{TemplateExpressionSpec} w PySR (jedno podwyrażenie)
-      \end{itemize}
+      \textbf{Trudniejsze} {\footnotesize\color{textsec}(nowe, wg zbioru Feynmana)}\par\smallskip
+      \footnotesize\renewcommand{\arraystretch}{1.22}
+      \resizebox{\linewidth}{!}{%
+      \begin{tabular}{@{}lll@{}}
+        \toprule
+        \multirow{3}{*}{\color{textsec}łatwe} & gaz doskonały & $8{,}314\,nT/V$ \\
+          & soczewka & $d_1 d_2/(d_1 + d_2)$ \\
+          & energia & $m\,(v^2/2 + 9{,}81\,h)$ \\
+        \midrule
+        \multirow{3}{*}{\color{textsec}średnie} & prawo Coulomba & $8{,}99\,q_1 q_2/r^2$ \\
+          & zasięg rzutu & $v^2 \sin(2\theta)/9{,}81$ \\
+          & masa relatyw. & $m_0/\sqrt{1 - v^2}$ \\
+        \midrule
+        \multirow{3}{*}{\color{textsec}trudne} & rozkład Gaussa & $e^{-x^2/2}/\sqrt{2\pi}$ \\
+          & drgania tłumione & $2\,e^{-0{,}3t}\cos(3t + 0{,}5)$ \\
+          & rezonans & $F_0\big/\sqrt{(4 - w^2)^2 + (0{,}5w)^2}$ \\
+        \bottomrule
+      \end{tabular}}\par\smallskip
+      {\color{textsec} szum 0, 1 i 10\%, 5 ziaren $\Rightarrow$ 135 zadań na system}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 4
-\begin{frame}[fragile]{Etap 30.11: \texttt{sr\_template} i testy niezmienników}
+% ============================================================================ 6
+\section{Iteracja 1}
+\begin{frame}{Iteracja 1: pierwsze pomiary}
+  \begin{columns}[c]
+    \begin{column}{0.36\textwidth}
+      \textbf{Proste prawa: remis}\par
+      {\footnotesize\color{textsec} oba 18/18; C++ szybszy (0,24\,s wobec 0,38\,s)\par}\bigskip
+      \textbf{Trudniejsze: PySR lepszy}\par\smallskip
+      {\footnotesize
+      odtworzono \textbf{101} wobec \textbf{122} (z 135)\par\smallskip
+      pojedynki \textbf{37 : 92} \\ {\color{textsec}($p = 10^{-6}$: to nie przypadek)}\par}
+    \end{column}
+    \begin{column}{0.62\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[lawbars]
+          \addplot[series=ccpp, bar shift=2.5pt] coordinates {(14,gaz) (8,soczewka) (13,energia) (15,Coulomb) (14,zasięg) (5,relat.) (14,Gauss) (6,tłumione) (12,rezonans)};
+          \addlegendentry{C++ v1}
+          \addplot[series=cpysr, bar shift=-2.5pt] coordinates {(15,gaz) (15,soczewka) (14,energia) (15,Coulomb) (13,zasięg) (8,relat.) (15,Gauss) (14,tłumione) (13,rezonans)};
+          \addlegendentry{PySR}
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 7
+\begin{frame}{Diagnoza: dlaczego C++ przegrywał}
   \begin{columns}[T]
-    \begin{column}{0.56\textwidth}
-\begin{lstlisting}[language={}]
-Projectile, y = v0*t + f(t):
-  template: +(*(v0, t), f)  (f is learned)
-  allowed variables in f: t
-  learned f = *(*(-4.905, t), t)
-  test MSE  = 0
-  outer structure kept by all 3 front
-  entries and 64 population members
-
-Oscillator, y = 1.5*cos(f(t)):
-  learned f = +(t, +(t, 0.3))
-  test MSE  = 6.40131e-32
-  outer structure kept by all 5 front
-  entries and 64 population members
-\end{lstlisting}
-      {\scriptsize\color{aghmuted}$\cos$ występuje tylko w części zewnętrznej --- nie należy do operatorów wyszukiwania.}
+    \begin{column}{0.49\textwidth}
+      \begin{block}{1. Za długie wzory}
+        \footnotesize Zamiast krótkiego dokładnego wzoru C++ zwracał długie przybliżenie.
+        Soczewka: prawdziwy wzór ma 7 elementów, nasz wynik --- 19. Algorytm nie wolał krótszych wzorów.
+      \end{block}
+      \begin{block}{2. Źle dobrane liczby we wzorze}
+        \footnotesize Kształt wzoru bywał dobry, ale stałe nie. W $2e^{-0{,}3t}\cos(3t+0{,}5)$ cztery liczby
+        zależą od siebie, a my poprawialiśmy je po jednej --- jak strojenie radia dwoma pokrętłami na zmianę.
+      \end{block}
     \end{column}
-    \begin{column}{0.41\textwidth}
-      \textbf{\texttt{template\_tests}:}
-      \begin{itemize}\footnotesize
-        \item obserwator widzi w każdym cyklu tylko poddrzewa \textbf{bez} $v_0$ i w limicie rozmiaru
-        \item \texttt{match} odzyskuje $f$ z każdego wpisu frontu i każdego osobnika populacji
-        \item odnaleziono $-4{,}905\,t^2$ (MSE $<10^{-20}$), przebieg powtarzalny
-        \item odrzucane szablony: bez $f$, $f$ będące cechą danych, nieznana zmienna, niezarejestrowany operator, pusta nazwa
-      \end{itemize}
+    \begin{column}{0.49\textwidth}
+      \begin{block}{3. Wolne liczenie wzorów}
+        \footnotesize Policzenie wzoru trwało 3 razy dłużej niż w PySR, więc w tym samym czasie sprawdzaliśmy mniej wzorów.
+      \end{block}
+      \begin{block}{4. Jedna populacja utyka}
+        \footnotesize Gdy wszystkie wzory w populacji zbiegną do złego przybliżenia, przebieg jest stracony.
+        PySR ma 31 niezależnych populacji.
+      \end{block}
     \end{column}
-  \end{columns}
+  \end{columns}\medskip
+  \centering{\small 1--3 $\to$ \textbf{iteracja 2}, \quad 4 $\to$ \textbf{iteracja 3}}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 5
-\begin{frame}{Etap 30.11: Narzędzie pomiarowe --- jeden plan, jedna ocena}
+% ============================================================================ 8
+\section{Iteracja 2}
+\begin{frame}{Iteracja 2: co zmieniliśmy w cyklu ewolucji}
   \centering
   \resizebox{\linewidth}{!}{%
-  \begin{tikzpicture}[node distance=4mm and 5mm,
-      box/.append style={font=\scriptsize, minimum height=9mm, inner sep=2pt}]
-    \node[box, text width=24mm] (plan) {\textbf{\texttt{plan.csv}}\\18 wierszy: budżet,\\limity, operatory, próg};
-    \node[box, text width=26mm, above right=-3mm and 6mm of plan] (cpp) {\textbf{C++} \texttt{sr\_benchmark search}};
-    \node[box, text width=26mm, below right=-3mm and 6mm of plan] (py) {\textbf{PySR} \texttt{run\_pysr.py --plan}};
-    \node[box, text width=25mm, right=34mm of plan] (out) {\texttt{summary.csv}\\\texttt{predictions.csv}\\(ten sam format)};
-    \node[box, text width=25mm, right=5mm of out] (cmp) {\textbf{\texttt{sr\_benchmark compare}}\\MSE, $\mathrm{NMSE}_{\mathrm{true}}$, czas do celu};
-    \node[box, text width=22mm, right=5mm of cmp] (res) {\texttt{runs.csv}\\\texttt{summary.md}\\tabele raportu};
-    \draw[arrow] (plan) -- (cpp.west);
-    \draw[arrow] (plan) -- (py.west);
-    \draw[arrow] (cpp.east) -- (out);
-    \draw[arrow] (py.east) -- (out);
-    \draw[arrow] (out) -- (cmp);
-    \draw[arrow] (cmp) -- (res);
-  \end{tikzpicture}}\par\medskip
-  \begin{columns}[T]
-    \begin{column}{0.48\textwidth}
-      \textbf{Uczciwość porównania:}
-      \begin{itemize}\footnotesize
-        \item \textbf{ten sam} zamrożony plan i te same pliki danych (SHA-256)
-        \item \textbf{metryki liczy jeden kod C++} z predykcji; Python tylko uruchamia PySR
-        \item ta sama reguła wyboru: najprostszy wzór frontu z MSE walid.\ $\le 1{,}05\cdot$min
-      \end{itemize}
-    \end{column}
-    \begin{column}{0.48\textwidth}
-      \textbf{Zapis wszystkiego:}
-      \begin{itemize}\footnotesize
-        \item nieudane uruchomienie $\to$ \texttt{status=failed} + komunikat
-        \item PySR: wersje, ustawienia, import i JIT osobno
-      \end{itemize}
-    \end{column}
-  \end{columns}
+  \begin{tikzpicture}[node distance=3mm, box/.append style={font=\scriptsize, minimum height=11mm, text width=19mm}]
+    \node[box] (t) {\textbf{Turniej}\\wybór rodzica};
+    \node[box, right=of t] (v) {\textbf{Mutacja /}\\\textbf{krzyżowanie}};
+    \node[box, right=of v, draw=cvtwo, very thick] (s) {\textbf{Upraszczanie}\\$2\cdot3\to6$, $x-x\to0$};
+    \node[box, right=of s, draw=cvtwo, very thick] (e) {\textbf{Ocena}\\kolumnami};
+    \node[box, right=of e, draw=cvtwo, very thick] (c) {\textbf{Stałe}\\metoda BFGS};
+    \node[box, right=of c] (r) {\textbf{Zastąpienie}\\najstarszego};
+    \draw[arrow] (t) -- (v); \draw[arrow] (v) -- (s); \draw[arrow] (s) -- (e); \draw[arrow] (e) -- (c); \draw[arrow] (c) -- (r);
+    \draw[arrow] (r.south) -- ++(0,-5mm) -| (t.south);
+    \node[draw=cvtwo, very thick, rounded corners=2pt, font=\scriptsize, above=1.5mm of t.north, fill=white] {+ kara za częstą złożoność};
+  \end{tikzpicture}}\par\smallskip
+  {\scriptsize\color{aghmuted}pomarańczowe = nowe w iteracji 2}\par\smallskip
+  \footnotesize
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.2\textwidth}>{\raggedright\arraybackslash}p{0.37\textwidth}>{\raggedright\arraybackslash}p{0.37\textwidth}@{}}
+    \toprule
+    Zmiana & Co robi & Dlaczego \\
+    \midrule
+    Ocena kolumnami & każdy węzeł liczy cały słupek danych naraz & 4--7$\times$ więcej sprawdzonych wzorów na sekundę \\
+    Upraszczanie & zwija stałe i proste tożsamości & krótsze wzory, mniej „śmieci” w drzewie \\
+    Kara za złożoność & w turnieju przegrywają rozmiary, których jest za dużo & populacja nie puchnie do maks.\ rozmiaru \\
+    BFGS & dopasowuje wszystkie stałe naraz, z gradientem & stałe zależne od siebie (drgania tłumione) \\
+    \bottomrule
+  \end{tabular}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 6
-\section{Etap 07.12: Porównanie z PySR}
-\begin{frame}{Etap 07.12: Protokół 36 uruchomień}
-  \begin{columns}[T]
-    \begin{column}{0.50\textwidth}
-      \textbf{3 zależności $\times$ 2 warianty $\times$ 3 ziarna $\times$ 2 systemy}
-      \begin{itemize}\footnotesize
-        \item sprężyna, ruch pionowy, oscylator; bez szumu i z szumem ($\sigma = 1\%\,\mathrm{std}\,y$)
-        \item \textbf{wspólne:} dane, operatory, MSE, rozmiar $\le 20$, głębokość $\le 8$, Float64, \textbf{90\,s}, \textbf{1 rdzeń} (\texttt{taskset})
-        \item \textbf{domyślne:} PySR 31 populacji $\times$ 27; C++ 1 populacja $\times$ 64
-        \item import i JIT PySR osobno: 4,5\,s + 30,4\,s
-      \end{itemize}
-    \end{column}
-    \begin{column}{0.46\textwidth}
-      \textbf{Czas do celu} zamiast wczesnego stopu
-      \begin{itemize}\footnotesize
-        \item cel: strata $\le 10^{-10}\mathrm{Var}\,y$ (czyste), $\le 1{,}5\,\sigma^2$ (szum)
-        \item C++: obserwator; PySR: \texttt{early\_stop\_condition} zapisuje czas, zwraca \texttt{false}
-        \item wczesny stop zamrażał pierwszy rozdęty wzór (sprężyna, złożoność 17 zamiast 5):
-          {\scriptsize$(x-x) + (x+0{,}75) + x/1{,}166/1{,}715 + x$}
-        \item \textbf{odtworzenie:} $\mathrm{NMSE}$ wzgl.\ danych bez szumu $\le 10^{-5}$
-      \end{itemize}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------- 7
-\begin{frame}{Etap 07.12: Wyniki zbiorcze --- oba systemy odtworzyły 18/18}
-  \begin{columns}[T]
-    \begin{column}{0.60\textwidth}
-      \scriptsize
-      \begin{tabular}{@{}llcccc@{}}
-        \toprule
-        & & \multicolumn{2}{c}{Odtworzono} & \multicolumn{2}{c}{Czas do celu [s]} \\
-        Zależność & Szum & C++ & PySR & C++ & PySR \\
-        \midrule
-        sprężyna & bez & 3/3 & 3/3 & \textbf{0,004} & 0,29 \\
-        sprężyna & z & 3/3 & 3/3 & \textbf{0,004} & 0,28 \\
-        ruch pionowy & bez & 3/3 & 3/3 & \textbf{0,13} & 0,37 \\
-        ruch pionowy & z & 3/3 & 3/3 & 0,35 & 0,33 \\
-        oscylator & bez & 3/3 & 3/3 & 1,19 & \textbf{0,43} \\
-        oscylator & z & 3/3 & 3/3 & 0,71 & \textbf{0,39} \\
-        \midrule
-        \textbf{razem} & & \textbf{18/18} & \textbf{18/18} & 0,24 & 0,38 \\
-        \bottomrule
-      \end{tabular}\par\medskip
-      {\scriptsize\color{aghmuted}13.12.2026, Intel i7-10750H, 1 rdzeń; GCC 15.2 Release; PySR 2.7.2 / Julia 1.13.2.
-       Czas do celu: mediana z 3 ziaren. Wszystkie 36 uruchomień zakończone, próg osiągnięty w 36/36.}
-    \end{column}
-    \begin{column}{0.37\textwidth}
-      \begin{itemize}\footnotesize
-        \item wybrane wzory mają \textbf{minimalną złożoność} prawdziwej zależności: 5, 7, 8 --- w każdym uruchomieniu, w obu systemach
-        \item MSE testowe: zaokrąglenia (bez szumu) lub wariancja szumu; te same stałe, np.\ $2{,}5003434\,x + 0{,}7511264$
-        \item najdłuższy czas do celu: \textbf{3,8\,s} z 90\,s budżetu
-      \end{itemize}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------- 8
-\begin{frame}{Etap 07.12: Czas do celu dla każdego uruchomienia}
+% ============================================================================ 8b
+\begin{frame}{Iteracja 2: dopasowanie stałych metodą BFGS}
   \begin{columns}[c]
-    \begin{column}{0.63\textwidth}
+    \begin{column}{0.47\textwidth}
+      \centering
+      \begin{tikzpicture}[scale=0.82]
+        % Poziomice błędu: wydłużona, ukośna dolina (dwie zależne od siebie stałe).
+        \begin{scope}[rotate=35]
+          \foreach \r/\c in {2.6/12, 2.0/22, 1.45/34, 0.95/48, 0.5/64} {
+            \draw[ccpp!\c!white, line width=0.6pt] (0,0) ellipse ({\r*1.15} and {\r*0.36});
+          }
+        \end{scope}
+        \fill[aghdark] (0,0) circle (1.4pt) node[right=3pt, font=\tiny, text=aghdark, fill=white, inner sep=1pt] {minimum błędu};
+        % Stara metoda: po jednej stałej naraz, zygzak.
+        \draw[cold, thick, -{Stealth[length=1.6mm]}] (-2.1,-1.6) -- (-0.9,-1.6) -- (-0.9,-0.85) -- (-0.3,-0.85) -- (-0.3,-0.4) -- (0.05,-0.4) -- (0.05,-0.15);
+        % BFGS: kierunek z gradientu i krzywizny.
+        \draw[cpysr, very thick, -{Stealth[length=2mm]}] (-2.1,-1.6) .. controls (-1.3,-1.25) .. (-0.03,-0.03);
+        \fill[aghdark] (-2.1,-1.6) circle (1.4pt) node[below, font=\tiny, text=textsec] {start};
+        \node[font=\tiny, text=textsec, align=left, anchor=north] at (0,-2.15) {
+          \tikz\draw[cold, thick] (0,0) -- (4mm,0); \ v1: po jednej stałej (zygzak)\\
+          \tikz\draw[cpysr, very thick] (0,0) -- (4mm,0); \ v2: BFGS, wszystkie naraz};
+        \node[font=\tiny, text=textsec] at (1.8,-1.85) {stała $a$ $\to$};
+        \node[font=\tiny, text=textsec, rotate=90] at (-2.75,0) {stała $b$ $\to$};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \textbf{Zadanie:} wzór ma już kształt, trzeba dobrać jego liczby tak, by błąd był najmniejszy.\par\medskip
+      \textbf{BFGS w trzech krokach}
+      \begin{enumerate}\footnotesize\setlength{\itemsep}{3pt}
+        \item \textbf{gradient:} lekko zmieniamy każdą stałą i patrzymy, jak zmienia się błąd $\to$ kierunek spadku
+        \item \textbf{krzywizna:} z poprzednich kroków metoda uczy się kształtu „doliny” błędu i prostuje kierunek
+        \item \textbf{krok:} idziemy w tym kierunku; jeśli błąd nie spada, skracamy krok o połowę
+      \end{enumerate}
+      {\footnotesize\color{textsec} Stała zależna od innej przesuwa się razem z nią --- zamiast zygzaka jeden prosty ruch. Tej metody używa też PySR.\par}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 9b
+\begin{frame}{Iteracja 2: jak liczymy wzór --- wiersz po wierszu czy kolumnami}
+  \centering{\small Przykład: wzór $2{,}5\cdot x + 0{,}75$ i dane z 256 wierszami $x$}\par\medskip
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \centering\textbf{v1: wiersz po wierszu}\par\smallskip
+      \begin{tikzpicture}[
+          cell/.style={draw=gridline, minimum width=11mm, minimum height=4.6mm, font=\scriptsize, inner sep=1pt},
+          lab/.style={font=\scriptsize\bfseries}]
+        \node[lab] at (0,0) {$x$};
+        \node[lab] at (1.75,0) {$2{,}5\cdot x$};
+        \node[lab] at (3.5,0) {$+\,0{,}75$};
+        \foreach \r/\x/\a/\y in {1/{-1{,}2}/{-3{,}0}/{-2{,}25}, 2/{0{,}4}/{1{,}0}/{1{,}75}, 3/{1{,}7}/{4{,}25}/{5{,}0}} {
+          \node[cell, fill=cold!25] (x\r) at (0,-\r*0.62) {$\x$};
+          \node[cell, fill=cold!25] (a\r) at (1.75,-\r*0.62) {$\a$};
+          \node[cell, fill=cold!25] (y\r) at (3.5,-\r*0.62) {$\y$};
+          \draw[-{Stealth[length=1.4mm]}, cold, thick] (x\r) -- (a\r);
+          \draw[-{Stealth[length=1.4mm]}, cold, thick] (a\r) -- (y\r);
+        }
+        \node[font=\scriptsize, text=textsec] at (1.75,-2.35) {$\vdots$ \ jeszcze 253 wiersze};
+        \node[font=\tiny, text=textsec] at (1.75,-2.9) {każdy wiersz osobno przechodzi całe drzewo};
+      \end{tikzpicture}\par\medskip
+      {\scriptsize 256 wierszy $\times$ 3 węzły = \textbf{768 osobnych kroków};\\
+       w każdym wywołanie funkcji i sprawdzenie wyniku\par}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \centering\textbf{v2: kolumna naraz}\par\smallskip
+      \begin{tikzpicture}[
+          col/.style={draw=gridline, minimum width=11mm, minimum height=4.6mm, font=\scriptsize, inner sep=1pt},
+          lab/.style={font=\scriptsize\bfseries}]
+        \foreach \tint/\xs/\t/\v in {12/0/{$x$}/{{-1{,}2},{0{,}4},{1{,}7}}, 22/1.75/{$2{,}5\cdot x$}/{{-3{,}0},{1{,}0},{4{,}25}}, 34/3.5/{$+\,0{,}75$}/{{-2{,}25},{1{,}75},{5{,}0}}} {
+          \node[lab] at (\xs,0) {\t};
+          \foreach \val [count=\r] in \v {
+            \node[col, fill=ccpp!\tint] at (\xs,-\r*0.46-0.16) {$\val$};
+          }
+          \node[font=\scriptsize, text=textsec] at (\xs,-1.95) {$\vdots$};
+        }
+        \foreach \xs in {0.875, 2.625} {
+          \draw[-{Stealth[length=1.6mm]}, very thick, ccpp] (\xs-0.28,-1.08) -- (\xs+0.28,-1.08);
+        }
+        \node[font=\tiny, text=textsec] at (1.75,-2.9) {każdy węzeł liczy cały słupek 256 liczb};
+      \end{tikzpicture}\par\medskip
+      {\scriptsize 3 węzły = \textbf{3 proste pętle} po 256 liczbach;\\
+       procesor liczy w takiej pętli kilka liczb naraz (SIMD)\par}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 9
+\begin{frame}{Iteracja 2: o ile szybciej liczymy wzory}
+  \begin{columns}[c]
+    \begin{column}{0.55\textwidth}
       \begin{tikzpicture}
-        \begin{axis}[srplot, height=6.2cm, ymode=log, ymin=1e-3, ymax=10,
-            ylabel={czas do celu [s]}, xmin=0.4, xmax=6.6,
-            xtick={1,2,3,4,5,6},
-            xticklabels={{spręż.\\bez}, {spręż.\\z szum.}, {ruch\\bez}, {ruch\\z szum.}, {oscyl.\\bez}, {oscyl.\\z szum.}},
-            xticklabel style={align=center, font=\scriptsize},
-            ytick={0.001,0.01,0.1,1,10}, yticklabels={{0{,}001}, {0{,}01}, {0{,}1}, 1, 10},
-            extra x ticks={1.5,2.5,3.5,4.5,5.5}, extra x tick labels={},
-            extra x tick style={grid=major, major grid style={black!25}, tick style={draw=none}},
-            xmajorgrids=false, legend pos=south east]
-          \addplot[only marks, mark=*, mark size=2.2pt, color=aghgreen] coordinates {
-            (0.75,0.004252) (0.83,0.003477) (0.91,0.005715) (1.75,0.004134) (1.83,0.003817) (1.91,0.001965)
-            (2.75,0.544) (2.83,0.02129) (2.91,0.1311) (3.75,0.4022) (3.83,0.0218) (3.91,0.3456)
-            (4.75,0.5062) (4.83,1.192) (4.91,3.808) (5.75,0.7064) (5.83,0.5703) (5.91,2.579)};
-          \addlegendentry{C++ (3 ziarna)}
-          \addplot[only marks, mark=square*, mark size=2pt, color=aghred] coordinates {
-            (1.09,0.6547) (1.17,0.2937) (1.25,0.2928) (2.09,0.2751) (2.17,0.2748) (2.25,0.4019)
-            (3.09,0.3295) (3.17,0.3675) (3.25,0.6714) (4.09,0.3243) (4.17,0.3537) (4.25,0.3264)
-            (5.09,0.4009) (5.17,0.4527) (5.25,0.4289) (6.09,0.388) (6.17,0.5066) (6.25,0.3929)};
-          \addlegendentry{PySR (3 ziarna)}
-          \addplot[dashed, color=aghred!60, line width=0.8pt] coordinates {(0.4,0.27) (6.6,0.27)};
+        \begin{axis}[clean, xbar, width=0.7\linewidth, height=5.4cm, xmin=0, xmax=40, bar width=5pt,
+            xmajorgrids, xlabel={ns na wiersz danych (mniej = szybciej)},
+            symbolic y coords={oscylator,rzut,sprężyna}, ytick=data, enlarge y limits=0.25,
+            y tick label style={font=\scriptsize, color=aghdark},
+            nodes near coords, nodes near coords align={horizontal},
+            every node near coord/.append style={font=\tiny, color=textsec, /pgf/number format/use comma,
+              /pgf/number format/fixed, /pgf/number format/precision=1}]
+          \addplot[series=cold, bar shift=6pt] coordinates {(11.9,sprężyna) (19.5,rzut) (34.1,oscylator)};
+          \addlegendentry{C++ v1}
+          \addplot[series=ccpp, bar shift=0pt] coordinates {(1.6,sprężyna) (3.8,rzut) (15.2,oscylator)};
+          \addlegendentry{C++ v2}
+          \addplot[series=cpysr, bar shift=-6pt] coordinates {(3.5,sprężyna) (6.6,rzut) (11.5,oscylator)};
+          \addlegendentry{PySR (Julia)}
         \end{axis}
       \end{tikzpicture}
     \end{column}
-    \begin{column}{0.33\textwidth}
-      \begin{itemize}\footnotesize
-        \item \textcolor{aghred}{PySR}: nigdy poniżej \textbf{0,27\,s} (linia) --- stały narzut \texttt{fit}: dane do Julii, 31 populacji, pierwsza iteracja
-        \item \textcolor{aghgreen}{C++}: proste wzory w milisekundach, ale \textbf{większy rozrzut} między ziarnami
-        \item oscylator ($\cos$ + częstość + faza): PySR szybszy i stabilniejszy
-        \item skala logarytmiczna; budżet 90\,s
+    \begin{column}{0.42\textwidth}
+      \textbf{Efekt liczenia kolumnami}\par\medskip
+      \begin{itemize}\footnotesize\setlength{\itemsep}{4pt}
+        \item jeden wzór liczy się 2--7$\times$ szybciej niż w v1
+        \item w wyszukiwaniu: 4--7$\times$ więcej sprawdzonych wzorów na sekundę
+        \item szybciej niż Julia w PySR dla $+,-,\times,/$; przy $\cos$ prawie równo, bo czas zabiera sam cosinus
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 9
-\begin{frame}{Etap 07.12: Złożoność i dokładność wybranych wzorów}
+% ============================================================================ 10
+\begin{frame}{Jak dobieraliśmy ustawienia (bez podglądania wyników)}
   \begin{columns}[T]
-    \begin{column}{0.53\textwidth}
-      \scriptsize
-      \textbf{Przykładowe wzory (ziarno 0, z szumem):}\par\smallskip
-      \begin{tabular}{@{}l@{\ }p{0.80\linewidth}@{}}
-        \toprule
-        \multicolumn{2}{@{}l}{\textbf{sprężyna} (złożoność 5 / 5)} \\
-        C++ & $0{,}751126 - x\cdot(-2{,}500343)$ \\
-        PySR & $x\cdot 2{,}500343 + 0{,}751126$ \\
-        \midrule
-        \multicolumn{2}{@{}l}{\textbf{ruch pionowy} (7 / 7)} \\
-        C++ & $t\,(t\cdot(-4{,}904720) + v_0)$ \\
-        PySR & $(v_0 + t\cdot(-4{,}904720))\,t$ \\
-        \midrule
-        \multicolumn{2}{@{}l}{\textbf{oscylator} (8 / 8)} \\
-        C++ & $1{,}498933\cos(t + (0{,}299152 + t))$ \\
-        PySR & $1{,}498914\cos(2{,}000414\,t + 0{,}298284)$ \\
-        \bottomrule
-      \end{tabular}\par\medskip
-      {\color{aghmuted}C++ bez upraszczania: raz faza $-1287{,}7538 = 0{,}29915 - 205\cdot2\pi$; raz $-4{,}9047\,t$ jako $t/(-0{,}2039)$ (ta sama złożoność).}
+    \begin{column}{0.50\textwidth}
+      \textbf{Zasada:} ustawień nie stroimy na danych z pomiaru.
+      \begin{itemize}\footnotesize
+        \item osobne dane „deweloperskie” (inne ziarno danych)
+        \item inne ziarna wyszukiwania (100--105)
+        \item krótki budżet 15\,s, 81--162 próby na konfigurację
+        \item dopiero wybraną konfigurację mierzymy na zadaniach testowych
+      \end{itemize}
     \end{column}
-    \begin{column}{0.44\textwidth}
+    \begin{column}{0.46\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}lc@{}}
+        \toprule
+        Konfiguracja (dev, 81 prób) & odtworzono \\
+        \midrule
+        tylko szybsza ocena & 48 \\
+        + upraszczanie & 55 \\
+        + kara za złożoność & 56 \\
+        + 15\% potomków ze stałymi & 57 \\
+        + BFGS, 200 ocen & \textbf{64} \\
+        \bottomrule
+      \end{tabular}\par\smallskip
+      {\scriptsize\color{aghmuted}powtórzenie na innych ziarnach: 30 : 13 dla nowej konfiguracji (test znaków $p\approx0{,}01$)}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 11
+\begin{frame}{Iteracja 2: wyniki}
+  \begin{columns}[c]
+    \begin{column}{0.36\textwidth}
+      \textbf{Trudniejsze: remis}\par\smallskip
+      {\footnotesize
+      odtworzono \textbf{113} (v1: 101) wobec \textbf{121}\par\smallskip
+      pojedynki \textbf{67 : 58} \\ {\color{textsec}($p = 0{,}47$: brak istotnej różnicy)}\par}
+      \bigskip
+      \textbf{Proste: C++ 5$\times$ szybszy}\par
+      {\footnotesize\color{textsec} 0,07\,s wobec 0,38\,s\par}\bigskip
+      {\footnotesize\color{aghred} Rezonans spadł z 12 na 5: wynik zależy od szczęścia jednej populacji\par}
+    \end{column}
+    \begin{column}{0.62\textwidth}
       \begin{tikzpicture}
-        \begin{axis}[srplot, height=5.2cm, ybar, bar width=9pt, ymode=log, log origin=infty,
-            ymin=1e-9, ymax=1e-5, ylabel={$\mathrm{NMSE}_{\mathrm{true}}$ (z szumem)},
-            symbolic x coords={spręż., ruch, oscyl.}, xtick=data, enlarge x limits=0.25,
-            legend pos=north west, ytick={1e-9,1e-8,1e-7,1e-6,1e-5}]
-          \addplot[fill=aghgreen, draw=none] coordinates {(spręż.,1.706e-7) (ruch,1.060e-8) (oscyl.,1.254e-6)};
-          \addlegendentry{C++}
-          \addplot[fill=aghred, draw=none] coordinates {(spręż.,1.706e-7) (ruch,1.060e-8) (oscyl.,1.651e-6)};
+        \begin{axis}[lawbars]
+          \addplot[series=ccpp, bar shift=2.5pt] coordinates {(14,gaz) (15,soczewka) (15,energia) (15,Coulomb) (15,zasięg) (11,relat.) (15,Gauss) (8,tłumione) (5,rezonans)};
+          \addlegendentry{C++ v2}
+          \addplot[series=cpysr, bar shift=-2.5pt] coordinates {(15,gaz) (15,soczewka) (14,energia) (15,Coulomb) (13,zasięg) (7,relat.) (15,Gauss) (14,tłumione) (13,rezonans)};
           \addlegendentry{PySR}
-          \addplot[dashed, color=aghmuted, sharp plot, line width=0.8pt, forget plot] coordinates {([normalized]-0.5,1e-5) ([normalized]2.5,1e-5)};
-        \end{axis}
-      \end{tikzpicture}\par
-      {\scriptsize\color{aghmuted}błąd względem wartości bez szumu (próg odtworzenia $10^{-5}$); bez szumu: $\le 2\cdot10^{-26}$ w obu systemach}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ---------------------------------------------------------------------------- 10
-\begin{frame}{Etap 07.12: Mikropomiar obliczania wyrażeń}
-  \begin{columns}[c]
-    \begin{column}{0.50\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[srplot, height=5.4cm, ybar, bar width=12pt, ymin=0, ymax=40,
-            ylabel={ns na wiersz (256 wierszy)},
-            symbolic x coords={sprężyna (5), ruch (9), oscylator (8)}, xtick=data,
-            enlarge x limits=0.25, legend pos=north west, /pgf/number format/use comma,
-            nodes near coords, every node near coord/.append style={font=\tiny, color=aghdark}]
-          \addplot[fill=aghgreen, draw=none] coordinates {(sprężyna (5),11.9) (ruch (9),19.6) (oscylator (8),34.1)};
-          \addlegendentry{C++ \texttt{predict}}
-          \addplot[fill=aghred, draw=none] coordinates {(sprężyna (5),3.9) (ruch (9),7.1) (oscylator (8),13.0)};
-          \addlegendentry{Julia \texttt{eval\_tree\_array}}
         \end{axis}
       \end{tikzpicture}
     \end{column}
-    \begin{column}{0.46\textwidth}
-      \textbf{PySR liczy wyrażenie 2,6--3$\times$ szybciej}
-      \begin{itemize}\footnotesize
-        \item C++: program postfiksowy \textbf{wiersz po wierszu}, \texttt{std::function} + test skończoności w każdym węźle
-        \item DynamicExpressions.jl: \textbf{cały wektor} na węzeł, pętle wektoryzowane (SIMD)
-        \item mimo to C++ wykonuje 40--82 tys.\ ocen kandydatów/s, a przewaga w czasie do celu wynika z małej populacji (64 vs 837) i braku narzutu startu
-        \item rezerwa wydajności C++: obliczanie kolumnowe
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 12
+\section{Iteracja 3}
+\begin{frame}{Iteracja 3: model wysp}
+  \begin{columns}[c]
+    \begin{column}{0.50\textwidth}
+      \centering
+      \begin{tikzpicture}[
+          island/.style={circle, draw=ccpp, thick, fill=ccpp!8, minimum size=14mm, font=\scriptsize, align=center},
+          dot/.style={circle, fill=cvthree!70, inner sep=0pt, minimum size=1.3mm}]
+        \node[rectangle, rounded corners=3pt, draw=aghdark, thick, fill=white, align=center, font=\scriptsize,
+              minimum width=24mm, minimum height=11mm] (hof) {\textbf{wspólny}\\\textbf{hall of fame}\\najlepszy wzór\\każdego rozmiaru};
+        \foreach \a/\n in {135/1, 45/2, -45/3, -135/4} {
+          \node[island] (i\n) at (\a:27mm) {wyspa \n\\32 wzory};
+          \draw[-{Stealth[length=2mm]}, thick, aghmuted] (i\n) to[bend left=14] (hof);
+          \draw[-{Stealth[length=2mm]}, thick, cpysr] (hof) to[bend left=14] (i\n);
+        }
+      \end{tikzpicture}\par\smallskip
+      {\scriptsize\tikz\draw[-{Stealth[length=1.5mm]}, thick, aghmuted] (0,0) -- (5mm,0); najlepsze wzory do hall of fame\\
+       \tikz\draw[-{Stealth[length=1.5mm]}, thick, cpysr] (0,0) -- (5mm,0); migracja: kopie najlepszych na wyspy\par}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      {\small\textbf{Co to jest?}\par}
+      \begin{itemize}\scriptsize
+        \item zamiast jednej populacji 64 wzorów --- 4 \textbf{niezależne populacje} („wyspy”) po 32
+        \item wyspy ewoluują po kolei, każda swoim cyklem
+        \item najlepsze wzory trafiają do \textbf{wspólnego hall of fame}
+        \item po każdej iteracji wyspa dostaje kopie kilku z nich (\textbf{migracja})
+      \end{itemize}
+      {\small\textbf{Dlaczego to pomaga?}\par}
+      \begin{itemize}\scriptsize
+        \item gdy jedna wyspa utknie, pozostałe szukają dalej
+        \item dobra struktura z jednej wyspy trafia do wszystkich
+        \item PySR robi to samo: 31 wysp po 27 wzorów
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 11
-\begin{frame}{Etap 07.12: Wnioski z porównania i ograniczenia}
-  \begin{columns}[T]
-    \begin{column}{0.48\textwidth}
-      \textbf{Co pokazuje pomiar:}
-      \begin{itemize}\footnotesize
-        \item \textbf{jakość równa}: 18/18, te same złożoności, te same stałe
-        \item \textbf{szybkość zależy od zadania}: C++ dla prostych wzorów, PySR dla oscylatora
-        \item mała populacja C++ = szybki start, ale większy rozrzut; wyspy PySR = stabilniej przy trudniejszym wzorze
-        \item 90\,s to dużo: przy 1--4\,s (etap 23.11) C++ odtworzył tylko 12/18
-      \end{itemize}
+% ============================================================================ 13
+\begin{frame}{Iteracja 3: ile wysp?}
+  \begin{columns}[c]
+    \begin{column}{0.50\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[clean, xbar, width=0.72\linewidth, height=4.2cm, xmin=0, xmax=170, bar width=9pt,
+            xmajorgrids, xtick={0,50,100,150}, xlabel={odtworzono z 162 (dane dev.)},
+            symbolic y coords={8 wysp $\times$ 32,4 wyspy $\times$ 32,1 populacja $\times$ 64}, ytick=data,
+            enlarge y limits=0.3, y tick label style={font=\scriptsize, color=aghdark},
+            nodes near coords, nodes near coords align={horizontal},
+            every node near coord/.append style={font=\scriptsize, color=aghdark}]
+          \addplot[series=ccpp] coordinates {(116,1 populacja $\times$ 64) (145,4 wyspy $\times$ 32) (144,8 wysp $\times$ 32)};
+        \end{axis}
+      \end{tikzpicture}
     \end{column}
-    \begin{column}{0.48\textwidth}
-      \textbf{Ograniczenia (opisane w raporcie):}
-      \begin{itemize}\footnotesize
-        \item zadania \textbf{zbyt łatwe}, by rozróżnić jakość --- potrzebne trudniejsze zależności lub krótszy budżet
-        \item 3 ziarna: rozrzut, nie istotność statystyczna
-        \item różna rozdzielczość czasu do celu (C++: po potomku, PySR: po iteracji populacji + narzut Pythona)
-        \item jedna maszyna, dane syntetyczne; z budżetem czasu wynik zależy od szybkości CPU
+    \begin{column}{0.47\textwidth}
+      \textbf{Ten sam czas, inny podział populacji}\par\smallskip
+      \begin{itemize}\footnotesize\setlength{\itemsep}{3pt}
+        \item 4 wyspy: \textbf{145} zamiast 116 odtworzonych
+        \item pojedynki 37 : 7 dla wysp
+        \item największy zysk: zasięg rzutu 8 $\to$ 18, rezonans 8 $\to$ 14
+        \item 8 wysp nie daje więcej $\Rightarrow$ \textbf{4 $\times$ 32}
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 12
-\section{Etap 14.12: Pakiet końcowy}
-\begin{frame}[fragile]{Etap 14.12: Raport, odtworzenie wyników, czysta kompilacja}
+% ============================================================================ 14
+\begin{frame}{Iteracja 3: wyniki}
+  \pending
+\end{frame}
+
+% ============================================================================ 15
+\section{Porównanie}
+\begin{frame}{Trzy iteracje i PySR: odtworzone prawa}
+  \pending
+\end{frame}
+
+% ============================================================================ 16
+\begin{frame}{Gdzie który system jest lepszy}
+  \pending
+\end{frame}
+
+% ============================================================================ 17
+\begin{frame}{Jak szybko: odsetek rozwiązanych zadań w czasie}
+  \pending
+\end{frame}
+
+% ============================================================================ 18
+\section{Kod i pakiet końcowy}
+\begin{frame}{Porządki w kodzie}
   \begin{columns}[T]
     \begin{column}{0.50\textwidth}
-      \textbf{Raport LaTeX (\texttt{report/report.tex}):}
+      \textbf{Przed:} logika w funkcjach \texttt{main}, jedna funkcja wyszukiwania na 300 linii, operatory jako napisy.\par\medskip
+      \textbf{Teraz:}
       \begin{itemize}\footnotesize
-        \item przegląd literatury, cel, metoda (w tym szablon i narzędzie), dane i protokół, wyniki, dyskusja, wnioski
-        \item tabele wyników generowane przez \texttt{sr\_benchmark compare} --- liczby w raporcie pochodzą wprost z \texttt{results/benchmark/}
-        \item dodatek: instrukcja odtworzenia
+        \item biblioteka podzielona na moduły: dane, wyrażenia, operatory, wariacja, optymalizacja, upraszczanie, wyszukiwanie
+        \item \texttt{main} tylko czyta argumenty i wywołuje bibliotekę; wspólny parser argumentów
+        \item wyszukiwanie to klasa \texttt{Search}: każdy krok algorytmu to osobna metoda
+        \item operatory jako \texttt{enum class Operator}
+        \item zmiany bez zmiany wyników: 58 plików wyjściowych identycznych bajt w bajt
       \end{itemize}
-      {\footnotesize\textbf{Weryfikacja:} \texttt{ctest} --- 11 celów (Debug, Release, ASan+UBSan), w tym cały potok pomiarowy z budżetem 0,05\,s\par}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=2mm, box/.append style={font=\scriptsize, minimum height=6mm, text width=40mm}]
+        \node[box] (run) {\texttt{Search::run()}};
+        \node[box, below=of run] (init) {\texttt{initialize\_islands()}};
+        \node[box, below=of init] (it) {\texttt{run\_iteration()} dla każdej wyspy:};
+        \node[box, below=of it, text width=34mm, xshift=3mm] (cy) {\texttt{cycle()}: turniej, wariacja, upraszczanie, ocena, stałe};
+        \node[box, below=of cy, text width=34mm, xshift=0mm] (mi) {\texttt{migrate()}};
+        \node[box, below=of mi, xshift=-3mm] (fin) {\texttt{finish()}: front Pareta, wybór na walidacji};
+        \draw[arrow] (run) -- (init); \draw[arrow] (init) -- (it); \draw[arrow] (it) -- (cy); \draw[arrow] (cy) -- (mi); \draw[arrow] (mi) -- (fin);
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ 19
+\begin{frame}[fragile]{Pakiet końcowy: raport, testy, odtwarzalność}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \textbf{Raport LaTeX}
+      \begin{itemize}\footnotesize
+        \item przegląd literatury, metoda, dane, wyniki trzech iteracji, dyskusja, wnioski
+        \item tabele generowane automatycznie z wyników pomiarów
+        \item dodatek: jak odtworzyć wszystkie pomiary
+      \end{itemize}
+      \textbf{Testy:} 11 zestawów, w trybach Debug, Release i z sanitizerami (ASan, UBSan)
     \end{column}
     \begin{column}{0.47\textwidth}
 \begin{lstlisting}[language=bash, basicstyle=\ttfamily\scriptsize]
-# HEAD w pustym katalogu
+# kompilacja i testy w pustym katalogu
 scripts/check_clean_build.sh
-# 36 uruchomien (~65 min)
+# 36 zadan, proste prawa (~55 min)
 scripts/run_benchmark.sh
+# 270 zadan, trudniejsze (~50 min)
+scripts/run_extended.sh
 \end{lstlisting}
-      \begin{itemize}\footnotesize
-        \item \texttt{environment.txt}: commit, CPU, kompilator, SHA-256 danych
-        \item w repozytorium plan i \texttt{runs.csv} (każda formuła i metryka); surowe pliki uruchomień w archiwum
-        \item pokaz: \texttt{sr\_template} + jedno porównanie na żywo (5\,s) --- scenariusz w \texttt{presentation/README.md}
-      \end{itemize}
+      {\footnotesize zapisywane: commit, procesor, kompilator, sumy kontrolne danych}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ---------------------------------------------------------------------------- 13
-\begin{frame}{Podsumowanie i plan na 21.12}
-  \begin{columns}[T]
-    \begin{column}{0.52\textwidth}
-      \textbf{Zrealizowano od 23.11:}
-      \begin{itemize}\footnotesize
-        \item \textbf{30.11:} szablon z uczonym poddrzewem i listą zmiennych; narzędzie \texttt{sr\_benchmark} + adapter PySR, zamrożony plan
-        \item \textbf{07.12:} 36 uruchomień po 90\,s, mikropomiar, tabele i wykresy
-        \item \textbf{14.12:} raport końcowy z wynikami i instrukcją odtworzenia; kompilacja w czystym katalogu i 11/11 testów
-      \end{itemize}
-      {\footnotesize\textbf{Odpowiedzi na pytania badawcze:} C++ odtwarza wszystkie trzy zależności z szumem i bez; jakość jak PySR, szybkość zależna od zadania.\par}
-    \end{column}
-    \begin{column}{0.44\textwidth}
-      \textbf{21.12 --- prezentacja końcowa:}
-      \begin{itemize}\footnotesize
-        \item pokaz na żywo: \texttt{sr\_template} i porównanie jednego przypadku (5\,s budżetu)
-        \item omówienie odtworzonych wzorów i wyników porównania
-        \item oddanie: źródła, raport, \texttt{results/benchmark/}
-      \end{itemize}
-      {\footnotesize\textbf{Możliwe dalsze prace:} trudniejsze zależności, model wysp, upraszczanie wzorów, obliczanie kolumnowe.\par}
-    \end{column}
-  \end{columns}
+% ============================================================================ 20
+\begin{frame}{Wnioski}
+  \pending
 \end{frame}
 
-% ---------------------------------------------------------------------------- 14
+% ============================================================================ 21
 \begin{frame}
   \centering\vfill
-  {\LARGE\bfseries Dziękuję za uwagę. Pytania?}\par\bigskip
-  {\small\color{aghmuted}
-    Repozytorium: szablon (\texttt{sr\_template}), narzędzie pomiarowe (\texttt{sr\_benchmark}, \texttt{baseline/run\_pysr.py}),\\
-    wyniki (\texttt{results/benchmark/}) i raport (\texttt{report/report.tex}).}
+  {\LARGE\bfseries Dziękuję za uwagę. Pytania?}
   \vfill
 \end{frame}
 

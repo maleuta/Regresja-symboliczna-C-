@@ -278,27 +278,35 @@ NaN exponent bound.
 
 ### 6.1 Overview
 
-The search is single-population **regularized evolution** (Real et al., also the
-core of PySR/SymbolicRegression.jl) with constant optimization and a hall of fame:
+The search is **regularized evolution** (Real et al., also the core of PySR/SymbolicRegression.jl)
+on several islands that share one hall of fame, with constant optimization:
 
 ```
-validate options; P <- population_size random admissible trees; evaluate; record in hall of fame
-repeat `iterations` times:
-    repeat population_size times:                     # one "cycle" per offspring
-        stop if time limit reached
-        parent <- tournament(P)
-        child  <- crossover(parent, tournament(P))  with prob. crossover_probability
-                  mutate(parent)                    otherwise
-                  (retry up to max_attempts until admissible, else copy parent)
-        evaluate child (undefined arithmetic -> +inf)
-        with prob. optimize_probability: optimize constants of child
-        record child in hall of fame
-        replace the OLDEST member of P by child
-        stop if best train loss <= target_loss
+validate options; every island <- population_size random admissible trees; record in hall of fame
+repeat `iterations` times:                              # Search::run_iteration
+    for every island:
+        repeat population_size times:                   # Search::cycle, one offspring
+            stop if time limit reached
+            parent <- tournament(island)                # score: loss * exp(10 * share of its size)
+            child  <- crossover(parent, tournament(island))  with prob. crossover_probability
+                      mutate(parent)                         otherwise
+                      (retry up to max_attempts until admissible, else copy parent)
+            simplify child (constant folding, x-x, x/x, x*1, x+0)
+            evaluate child (undefined arithmetic -> +inf)
+            with prob. optimize_probability: optimize constants of child (BFGS)
+            record child in hall of fame
+            replace the OLDEST member of the island by child
+            stop if best train loss <= target_loss
+        migration: migration_fraction of the island <- copies of random Pareto-front entries
     refine constants of hall-of-fame entries that have not converged
 Pareto front <- hall of fame without dominated entries
 model <- simplest front entry whose (validation) loss is within tolerance of the best
 ```
+
+The code follows this outline one-to-one: `src/search.cpp` holds a class `Search` whose `run()`
+calls `initialize_islands`, `run_iteration` (→ `evolve_island` → `cycle`, then `migrate`) and
+`finish` (→ `select_model`); the hall of fame is the class `HallOfFame` in `src/hall_of_fame.*`.
+With `populations = 1` the search is the plain single-population algorithm of milestone 09.11.
 
 Custom operators work **without changing the loop** because the loop never
 mentions an operator: `SearchOptions` holds operator and loss *names*,
@@ -934,7 +942,9 @@ deterministically; only the timing fields change between runs.
 | Constraints as `violation()` messages | bool checks | self-explaining tests and demos |
 | Admissible-by-construction generation + filter with retry | repair invalid trees | simple and unbiased; rejection rate is a diagnostic |
 | Regularized evolution (replace oldest) | replace worst, generational GA | proven in PySR; keeps diversity |
-| Tournament p = 0.7 | PySR's 0.982 with 31 populations | one population needs less selection pressure (6.5) |
+| Tournament p = 0.7 | PySR's 0.982 with 31 populations | one population needs less selection pressure (6.5); kept for the islands |
+| Islands: 4 x 32 with Pareto-front migration (v3) | one population of 64 (v1, v2); PySR's 31 x 27 | a single population often stalls in a bloated approximation; on dev data 4 x 32 recovered 145/162 vs 116/162, 8 x 32 was equal |
+| `Search` class with one method per step, `HallOfFame` class | one 300-line function with lambdas | the algorithm reads top-down from `run()`; each step can be read and debugged alone |
 | Coordinate search with parabolic step | BFGS (PySR), Nelder–Mead | required by the plan; derivative-free; exact for linear coefficients |
 | Validation selection with tolerance and round-off floor | plain minimum, PySR "best" score | plain minimum overfits; simple rule is enough so far |
 | No simulated annealing, no adaptive parsimony, no simplification | as in PySR | outside the agreed scope for now; candidates for later work |
@@ -954,7 +964,8 @@ deterministically; only the timing fields change between runs.
 
 ## 12. Known limitations and next steps
 
-* Single population, no migration, no annealing, no algebraic simplification
+* No simulated annealing and only simple algebraic simplification (constant folding and four
+  identities); islands (v3) replaced the single population of v1/v2
   (see section 9 for their visible effects).
 * `selection_tolerance` and the round-off floor are heuristics. The
   final comparison should report the full Pareto front as well as the selected

@@ -154,11 +154,14 @@ drzewo raz do programu postfiksowego i daje te same wyniki co `evaluate`.
 
 ## Wyszukiwanie
 
-`sr::fit(train, validation, options, functions)` wykonuje ewolucję z jedną populacją:
-losową inicjalizację drzew dopuszczalnych, selekcję turniejową, sześć mutacji
-i krzyżowanie poddrzew, zastępowanie najstarszego osobnika, optymalizację stałych
-przez przeszukiwanie kolejnych współrzędnych (z krokiem parabolicznym) oraz hall
-of fame z najlepszym wzorem dla każdej złożoności. Model jest wybierany na danych
+`sr::fit(train, validation, options, functions)` wykonuje ewolucję na kilku wyspach
+(domyślnie 4 × 32 osobniki) ze wspólnym hall of fame: losową inicjalizację drzew
+dopuszczalnych, selekcję turniejową z adaptacyjną karą złożoności, sześć mutacji
+i krzyżowanie poddrzew, upraszczanie potomków, zastępowanie najstarszego osobnika,
+optymalizację stałych (BFGS, z przeszukiwaniem współrzędnych jako uzupełnieniem),
+migrację najlepszych wzorów między wyspami oraz hall of fame z najlepszym wzorem dla
+każdej złożoności. Kod pętli to klasa `Search` w `src/search.cpp`: `run()` wywołuje
+kolejne kroki (`initialize_islands`, `run_iteration`, `cycle`, `migrate`, `finish`). Model jest wybierany na danych
 walidacyjnych: najprostszy wzór frontu Pareta o stracie co najwyżej 5% większej
 od minimalnej. Dla ustalonego ziarna i bez limitu czasu wynik jest powtarzalny.
 
@@ -168,7 +171,8 @@ functions.add_binary("hypot", [](double a, double b) { return std::hypot(a, b); 
 sr::SearchOptions options;
 options.binary_operators = {"+", "-", "*", "hypot"};  // nazwy z rejestru
 options.loss = "mse";
-options.population_size = 64;
+options.populations = 4;                              // wyspy; 1 = jedna populacja
+options.population_size = 32;                         // osobników na wyspę
 options.iterations = 40;
 options.seed = 0;
 options.time_limit_seconds = 90;                      // opcjonalnie; także target_loss
@@ -257,7 +261,8 @@ Próba (`artifacts/pysr-pilot/`) sprawdza tylko środowisko i eksport wyniku.
 którą czytają oba systemy: budżet, ziarno, operatory (`+ - * /`, dla oscylatora
 także `cos`), `maxsize` 20, `maxdepth` 8 i stratę docelową. Pozostałe parametry
 mają wartości domyślne każdego systemu (PySR: 31 populacji po 27 osobników,
-tryb `serial`, `deterministic=True`; C++: jedna populacja 64 osobników).
+tryb `serial`, `deterministic=True`; C++ v3: 4 wyspy × 32 osobniki, v1/v2: jedna
+populacja 64 osobników).
 
 - Każde uruchomienie wykorzystuje cały budżet 90 s; oba procesy są przypięte
   do jednego logicznego CPU (`taskset`), Julia i BLAS mają jeden wątek.
