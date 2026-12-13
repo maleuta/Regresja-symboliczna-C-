@@ -7,7 +7,7 @@ poddrzewem i listą dozwolonych zmiennych, narzędzie pomiarowe, 36 uruchomień
 porównawczych z PySR oraz raport LaTeX. Odtworzenie wyników opisuje sekcja
 [Porównanie z PySR](#porównanie-z-pysr).
 Szczegółowy opis kodu i decyzji projektowych (po angielsku):
-[project_explanation.md](project_explanation.md).
+[docs/project_explanation.md](docs/project_explanation.md).
 
 ## Struktura i odpowiedzialności
 
@@ -26,11 +26,12 @@ Szczegółowy opis kodu i decyzji projektowych (po angielsku):
 | `apps/template.cpp` | Szablon `v0*t + f(t)` i `1.5*cos(f(t))`: uczone tylko poddrzewo `f` |
 | `apps/benchmark.cpp` | Program `sr_benchmark`: plan uruchomień, przebiegi C++, mikropomiar, porównanie |
 | `scripts/` | `run_benchmark.sh` (pełne porównanie), `check_clean_build.sh` (budowa HEAD w czystym katalogu) |
-| `results/benchmark/` | Zamrożone dane i plan, surowe wyniki obu systemów, `runs.csv`, `summary.md` |
+| `results/benchmark/`, `results/extended/` | Plan, `environment.txt`, `runs.csv` (wszystkie metryki i wzory), `summary.md`; surowe pliki uruchomień i dane tylko lokalnie (`.gitignore`) |
 | `tests/test_sr.cpp` | Wartości wzorcowe, dziedziny, błędne CSV i powtarzalność danych |
 | `tests/test_search.cpp` | Edycja drzew, `pow`, ograniczenia, mutacje, optymalizacja, wyszukiwanie, obserwator, szablon |
 | `presentation/` | Slajdy, wizualizacja przebiegu, dane uruchomień, scenariusz pokazu |
 | `baseline/` | Wyłącznie adapter do uruchamiania PySR i przypięte zależności Pythona |
+| `docs/` | Harmonogram (`SEMESTER_PLAN.md`, wersja angielska), opis kodu i decyzji (`project_explanation.md`), wyjaśnienie dla początkujących, notatki z zajęć |
 | `report/report.tex`, `report/generated/` | Raport LaTeX; tabele wyników generuje `sr_benchmark compare` |
 
 Biblioteka i generator nie wymagają zewnętrznych zależności C++.
@@ -82,7 +83,7 @@ błędne liczby oraz brak celu są odrzucane. Zapis umieszcza cel na końcu.
 i oblicza cały `Dataset`; `mean_loss` uśrednia nieujemną stratę punktową.
 `size` liczy każdy węzeł jako 1, a `depth` przyjmuje głębokość liścia równą 1.
 Kod użycia znajduje się w `apps/example.cpp` (operatory standardowe) i
-`apps/custom_functions.cpp` (własne `exp`, `hypot` i strata Huber, również w
+`apps/custom_functions.cpp` (własne `cosh`, `hypot` i strata Huber, również w
 wyszukiwaniu); parser tekstowych wzorów nie jest potrzebny. `to_string` służy do wyświetlania, nie serializacji modelu.
 
 `to_tree()` zwraca tekstowe drzewo z typami węzłów i gałęziami ASCII. Nie wymaga
@@ -110,7 +111,7 @@ a `variable` zmienną. Dzieci funkcji binarnej są wyświetlane w kolejności le
 prawy argument. Metoda
 wyświetla już istniejący `Expression`; wprowadzanie wzoru jako tekstu wymagałoby parsera.
 
-Standardowe operatory: `+`, `-`, `*`, `/`, `pow`, `sin`, `cos`, `square`; straty:
+Standardowe operatory: `+`, `-`, `*`, `/`, `pow`, `sin`, `cos`, `square`, `exp`, `sqrt`, `log`; straty:
 `mse`, `mae`. `pow` jest zdefiniowany tylko dla rzeczywistych wyników: `0^e` dla
 `e < 0` oraz ujemna podstawa z niecałkowitym wykładnikiem dają `std::domain_error`.
 Puste i powtórzone rejestracje są odrzucane. Niepoprawne dane, nazwy lub
@@ -242,7 +243,8 @@ tryb `serial`, `deterministic=True`; C++: jedna populacja 64 osobników).
   ≤ 1,05·minimum. Oba systemy zapisują `summary.csv` o tych samych kolumnach
   i predykcje na zbiorze testowym; **wszystkie metryki liczy ten sam kod C++**
   (`sr_benchmark compare`): MSE testowe, NMSE względem danych bez szumu
-  (odtworzenie: NMSE ≤ 1e-5), złożoność, czas do celu.
+  (odtworzenie: NMSE ≤ 1e-5 + 0,1·σ²/Var(y), czyli 1e-5 bez szumu), złożoność,
+  czas do celu (mediana wśród uruchomień, które odtworzyły zależność).
 - Nieudane uruchomienia są zapisywane ze statusem i komunikatem, nie pomijane.
 
 ### Wyniki (13.12.2026)

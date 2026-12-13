@@ -199,6 +199,53 @@ bool match_node(const Expression& pattern, const Expression& node, const std::st
 
 } // namespace
 
+// ---------------------------------------------------------------- simplification
+
+Expression simplify(const Expression& expression, const FunctionRegistry& functions) {
+    if (expression.kind() == Expression::Kind::constant || expression.kind() == Expression::Kind::variable) {
+        return expression;
+    }
+    const auto is_constant = [](const Expression& node, double value) {
+        return node.kind() == Expression::Kind::constant && node.value() == value;
+    };
+    const auto fold = [&](const Expression& node) -> std::optional<Expression> {
+        try {
+            return Expression::constant(evaluate(node, functions, {}, {}));
+        } catch (const std::domain_error&) {
+            return std::nullopt;  // undefined constant subexpression: keep it, the loss will be +inf
+        }
+    };
+    if (expression.kind() == Expression::Kind::unary) {
+        auto node = Expression::unary(expression.name(), simplify(expression.children()[0], functions));
+        if (node.children()[0].kind() == Expression::Kind::constant) {
+            if (auto folded = fold(node)) return *folded;
+        }
+        return node;
+    }
+    auto left = simplify(expression.children()[0], functions);
+    auto right = simplify(expression.children()[1], functions);
+    const auto& op = expression.name();
+    if (left.kind() == Expression::Kind::constant && right.kind() == Expression::Kind::constant) {
+        auto node = Expression::binary(op, left, right);
+        if (auto folded = fold(node)) return *folded;
+        return node;
+    }
+    if (op == "-" && same_tree(left, right)) return Expression::constant(0);
+    if (op == "/" && same_tree(left, right)) return Expression::constant(1);
+    if (op == "*") {
+        if (is_constant(left, 1)) return right;
+        if (is_constant(right, 1)) return left;
+        if (is_constant(left, 0) || is_constant(right, 0)) return Expression::constant(0);
+    }
+    if (op == "+") {
+        if (is_constant(left, 0)) return right;
+        if (is_constant(right, 0)) return left;
+    }
+    if (op == "-" && is_constant(right, 0)) return left;
+    if (op == "/" && is_constant(right, 1)) return left;
+    return Expression::binary(op, std::move(left), std::move(right));
+}
+
 // ---------------------------------------------------------------- expression template
 
 Expression ExpressionTemplate::apply(const Expression& learned) const { return substitute(outer, placeholder, learned); }
@@ -225,6 +272,98 @@ OptimizedExpression optimize_constants(const Expression& expression,
     double best = objective(expression);
     std::size_t evaluations = 1;
     if (values.empty()) return {std::move(best_expression), best, evaluations};
+
+    if (options.method == ConstantOptimizationOptions::Method::bfgs) {
+        const std::size_t n = values.size();
+        const auto at = [&](const std::vector<double>& point) {
+            if (evaluations >= options.max_evaluations) return infinity;
+            for (const double value : point) {
+                if (!std::isfinite(value)) return infinity;
+            }
+            ++evaluations;
+            return objective(expression.with_constants(point));
+        };
+        // Central differences; a coordinate whose neighbourhood is undefined gets a zero slope.
+        const auto gradient = [&](const std::vector<double>& point, std::vector<double>& output) {
+            output.assign(n, 0);
+            for (std::size_t i = 0; i < n && evaluations + 2 <= options.max_evaluations; ++i) {
+                const double h = 1e-6 * std::max(1.0, std::abs(point[i]));
+                auto plus = point, minus = point;
+                plus[i] += h;
+                minus[i] -= h;
+                const double up = at(plus), down = at(minus);
+                if (std::isfinite(up) && std::isfinite(down)) output[i] = (up - down) / (2 * h);
+            }
+        };
+        std::vector<double> g, g_new, direction(n), inverse(n * n, 0);  // inverse Hessian approximation
+        for (std::size_t i = 0; i < n; ++i) inverse[i * n + i] = 1;
+        if (std::isfinite(best)) gradient(values, g);
+        bool first = true;
+        while (std::isfinite(best) && evaluations + 2 * n + 1 < options.max_evaluations) {
+            double slope = 0, norm = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                direction[i] = 0;
+                for (std::size_t j = 0; j < n; ++j) direction[i] -= inverse[i * n + j] * g[j];
+                slope += direction[i] * g[i];
+                norm += g[i] * g[i];
+            }
+            if (norm == 0) break;
+            if (!(slope < 0)) {  // not a descent direction: restart from steepest descent
+                std::fill(inverse.begin(), inverse.end(), 0.0);
+                for (std::size_t i = 0; i < n; ++i) inverse[i * n + i] = 1, direction[i] = -g[i];
+                slope = -norm;
+            }
+            // The first step is limited to the size of the constants; later ones use the curvature.
+            double alpha = 1;
+            if (first) {
+                double scale = 0;
+                for (const double value : values) scale = std::max(scale, std::abs(value));
+                alpha = std::min(1.0, options.initial_step * std::max(1.0, scale) / std::sqrt(norm));
+            }
+            std::vector<double> trial(n);
+            double loss = infinity;
+            bool accepted = false;
+            for (int backtrack = 0; backtrack < 20 && evaluations < options.max_evaluations; ++backtrack) {
+                for (std::size_t i = 0; i < n; ++i) trial[i] = values[i] + alpha * direction[i];
+                loss = at(trial);
+                if (loss <= best + 1e-4 * alpha * slope) {
+                    accepted = true;
+                    break;
+                }
+                alpha *= 0.5;
+            }
+            if (!accepted) break;
+            gradient(trial, g_new);
+            std::vector<double> step(n), change(n);
+            double curvature = 0;
+            for (std::size_t i = 0; i < n; ++i) {
+                step[i] = trial[i] - values[i];
+                change[i] = g_new[i] - g[i];
+                curvature += step[i] * change[i];
+            }
+            const double improvement = best - loss;
+            values = trial;
+            best = loss;
+            g = g_new;
+            if (curvature > 1e-300) {
+                // H <- (I - r s y^T) H (I - r y s^T) + r s s^T with r = 1 / (y^T s)
+                const double r = 1 / curvature;
+                std::vector<double> hy(n, 0);
+                double yhy = 0;
+                for (std::size_t i = 0; i < n; ++i) {
+                    for (std::size_t j = 0; j < n; ++j) hy[i] += inverse[i * n + j] * change[j];
+                }
+                for (std::size_t i = 0; i < n; ++i) yhy += change[i] * hy[i];
+                for (std::size_t i = 0; i < n; ++i) {
+                    for (std::size_t j = 0; j < n; ++j) {
+                        inverse[i * n + j] += (1 + r * yhy) * r * step[i] * step[j] - r * (hy[i] * step[j] + step[i] * hy[j]);
+                    }
+                }
+            }
+            first = false;
+            if (improvement <= 1e-15 * std::abs(best)) break;  // converged to round-off
+        }
+    }
 
     std::vector<double> steps(values.size());
     for (std::size_t i = 0; i < values.size(); ++i) steps[i] = options.initial_step * std::max(1.0, std::abs(values[i]));
@@ -283,6 +422,8 @@ void validate(const SearchOptions& options, const FunctionRegistry& functions, c
             "tournament_win_probability must be in (0, 1]");
     require(is_probability(options.crossover_probability), "crossover_probability must be in [0, 1]");
     require(is_probability(options.optimize_probability), "optimize_probability must be in [0, 1]");
+    require(std::isfinite(options.parsimony_scaling) && options.parsimony_scaling >= 0,
+            "parsimony_scaling must be finite and nonnegative");
     require(options.max_attempts >= 1, "max_attempts must be at least 1");
     require(options.initial_max_size >= 1, "initial_max_size must be at least 1");
     require(std::isfinite(options.constant_scale) && options.constant_scale > 0, "constant_scale must be positive");
@@ -607,6 +748,8 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
     const ExpressionTemplate* const shape = options.expression_template ? &*options.expression_template : nullptr;
     const Variation variation(options, variables);
     const LossFunction& loss = functions.loss(options.loss);
+    Evaluator evaluator(functions, train);  // column-wise evaluation of every candidate on the training data
+    const bool squared_error = options.loss == "mse";  // built-in names cannot be re-registered
     Random random(options.seed);
     SearchStatistics statistics;
 
@@ -615,9 +758,18 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
     const auto train_loss = [&](const Expression& expression) {
         ++statistics.loss_evaluations;
         try {
-            const auto predictions = shape ? predict(shape->apply(expression), functions, train)
-                                           : predict(expression, functions, train);
-            return mean_loss(predictions, train.targets, loss);
+            const auto predictions = shape ? evaluator.predict(shape->apply(expression)) : evaluator.predict(expression);
+            if (!squared_error) return mean_loss(predictions, train.targets, loss);
+            // Built-in MSE inline: the same arithmetic as mean_loss with the "mse" function, without
+            // a std::function call per row (predictions are finite, targets were validated).
+            double sum = 0;
+            for (std::size_t i = 0; i < predictions.size(); ++i) {
+                const double difference = predictions[i] - train.targets[i];
+                sum += difference * difference;
+            }
+            const double mean = sum / static_cast<double>(predictions.size());
+            if (!std::isfinite(mean)) throw std::domain_error("Loss overflow");
+            return mean;
         } catch (const std::domain_error&) {
             ++statistics.failed_evaluations;
             return infinity;
@@ -657,15 +809,24 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
 
     std::vector<std::size_t> order(population.size());
     // Fills `draw` (reported to observers) and returns the selected member.
+    // Number of population members of each complexity, for adaptive parsimony.
+    std::map<std::size_t, std::size_t> size_counts;
+    for (const auto& member : population) ++size_counts[member.complexity()];
+    const auto score = [&](const Candidate& member) {
+        if (options.parsimony_scaling == 0) return member.train_loss;
+        const double share = static_cast<double>(size_counts[member.complexity()]) / static_cast<double>(population.size());
+        return member.train_loss * std::exp(options.parsimony_scaling * share);
+    };
     const auto tournament = [&](TournamentDraw& draw) -> const Candidate& {
-        // Distinct contestants by a partial Fisher-Yates shuffle, then rank by train loss.
+        // Distinct contestants by a partial Fisher-Yates shuffle, then rank by score (the train loss,
+        // with adaptive parsimony scaled by how common the member's complexity is).
         std::iota(order.begin(), order.end(), std::size_t{0});
         for (std::size_t k = 0; k < options.tournament_size; ++k) {
             std::swap(order[k], order[k + uniform_index(random, order.size() - k)]);
         }
         const auto end = order.begin() + static_cast<std::ptrdiff_t>(options.tournament_size);
         std::stable_sort(order.begin(), end, [&](std::size_t a, std::size_t b) {
-            return population[a].train_loss < population[b].train_loss;
+            return score(population[a]) < score(population[b]);
         });
         draw.contestants.assign(order.begin(), end);
         draw.winner = options.tournament_size - 1;
@@ -715,6 +876,10 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
                 offspring = variation.mutate(parent.expression, random);
             }
             statistics.inadmissible_proposals += offspring.inadmissible;
+            if (options.simplify && offspring.expression) {
+                auto simpler = sr::simplify(*offspring.expression, functions);
+                if (variation.admissible(simpler)) offspring.expression = std::move(simpler);
+            }
             Candidate child = offspring.expression ? evaluated(std::move(*offspring.expression)) : parent;
             if (!offspring.expression) ++statistics.rejected_offspring;
             bool optimized_child = false;
@@ -733,6 +898,8 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
                                        offspring.inadmissible, optimized_child, oldest, population, first_draw,
                                        second_parent ? &second_draw : nullptr, hall_updated});
             }
+            --size_counts[population[oldest].complexity()];
+            ++size_counts[child.complexity()];
             population[oldest] = std::move(child);
             oldest = (oldest + 1) % population.size();
             ++statistics.offspring;

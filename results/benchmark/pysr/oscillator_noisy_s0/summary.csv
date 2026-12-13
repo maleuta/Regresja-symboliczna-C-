@@ -1,2 +1,0 @@
-system,problem,variant,seed,status,complexity,train_mse,validation_mse,search_s,time_to_target_s,stop_reason,evaluations,equation
-pysr,oscillator,noisy,0,ok,8,9.762068595751306e-05,9.038689052469494e-05,90.43427684900053,0.38796472549438477,time_limit,,cos((t * 2.0004144339198953) - -0.2982838682797565) * 1.4989142780800728

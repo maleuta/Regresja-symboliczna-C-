@@ -13,7 +13,7 @@ Nie trzeba internetu ani kompilacji.
 
 Ogólne wyjaśnienie całego projektu od zera (problem, drzewa, ewolucja, ograniczenia,
 testy, pytania prowadzącego) jest w
-[WYJASNIENIE_DLA_POCZATKUJACYCH.md](../WYJASNIENIE_DLA_POCZATKUJACYCH.md). Ten dokument
+[docs/WYJASNIENIE_DLA_POCZATKUJACYCH.md](../docs/WYJASNIENIE_DLA_POCZATKUJACYCH.md). Ten dokument
 skupia się na wizualizacji i na tym, co dokładnie dzieje się w jednym przebiegu.
 
 ---

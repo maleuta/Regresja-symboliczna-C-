@@ -119,11 +119,11 @@ wiązane z kolumnami danych po nazwie, a nie po pozycji.
 Węzeł przechowuje jedynie nazwę operatora; funkcja jest pobierana podczas
 obliczania z rejestru \texttt{FunctionRegistry}, który odwzorowuje nazwy na
 obiekty \texttt{std::function}. Domyślnie zawiera operatory $+$, $-$,
-$\times$, $/$, $\sin$, $\cos$, kwadrat oraz straty MSE i MAE; własne operatory
+$\times$, $/$, potęgę, $\sin$, $\cos$, kwadrat, $\exp$, $\sqrt{\cdot}$, $\log$ oraz straty MSE i MAE; własne operatory
 i straty dodaje się metodami \texttt{add\_unary}, \texttt{add\_binary}
 i \texttt{add\_loss}. Dzięki temu dodanie operatora nie wymaga zmian
 w drzewie ani w pętli wyszukiwania. Program \texttt{sr\_custom}
-pokazuje rejestrację funkcji $\exp$, $\mathrm{hypot}$ i straty Hubera.
+pokazuje rejestrację funkcji $\cosh$, $\mathrm{hypot}$ i straty Hubera.
 
 Obliczanie odbywa się z arytmetyką \texttt{double}. Funkcja \texttt{evaluate}
 jest rekurencyjnym interpreterem jednego wiersza i służy jako implementacja
@@ -299,7 +299,12 @@ błąd względem wartości bez szumu,
 \mathrm{NMSE}_{\mathrm{true}} = \frac{\frac1n\sum_i (\hat y_i - y_i^{\mathrm{clean}})^2}{\mathrm{Var}(y^{\mathrm{clean}})},
 \]
 możliwy dzięki temu, że zbiory czyste i zaszumione mają te same wejścia.
-Zależność uznajemy za odtworzoną, gdy $\mathrm{NMSE}_{\mathrm{true}}\le10^{-5}$.
+Zależność uznajemy za odtworzoną, gdy
+$\mathrm{NMSE}_{\mathrm{true}}\le10^{-5} + 0{,}1\,\sigma^2/\mathrm{Var}(y^{\mathrm{clean}})$,
+gdzie $\sigma^2$ to wariancja szumu w zbiorze testowym; bez szumu próg wynosi
+$10^{-5}$. Drugi składnik uwzględnia błąd estymacji stałych przy silnym szumie.
+Czas do celu podsumowujemy tylko dla uruchomień, które odtworzyły zależność,
+ponieważ przy szumie 10\% próg straty może osiągnąć także wzór przybliżony.
 Nieudane uruchomienia są zapisywane ze statusem i komunikatem, a nie pomijane.
 Dodatkowo mikropomiar mierzy czas obliczenia trzech prawdziwych wzorów na
 256 wierszach w obu bibliotekach.
@@ -358,7 +363,7 @@ oscylatora z kosztowną funkcją $\cos$.
 \centering\small
 \input{generated/results_table.tex}
 \caption{Podsumowanie 36 uruchomień (po 3 ziarna na wiersz). Odtw.: liczba
-uruchomień z $\mathrm{NMSE}_{\mathrm{true}}\le10^{-5}$; Cel: liczba uruchomień,
+uruchomień spełniających kryterium odtworzenia; Cel: liczba uruchomień,
 w których strata treningowa osiągnęła próg; czas do celu: mediana wśród tych
 uruchomień; MSE testowe i złożoność: mediany. $^{*}$~nie wszystkie uruchomienia
 zakończyły się poprawnie.}
@@ -471,8 +476,11 @@ i rdzeń. Pojedyncze uruchomienie można powtórzyć poleceniem
 \texttt{run\_pysr.py --plan PLAN --only spring\_clean\_s0}. Wyniki C++ są
 deterministyczne dla danego ziarna jedynie bez limitu czasu; przy budżecie
 czasowym liczba wykonanych iteracji, a więc i wynik, zależy od szybkości
-maszyny. To samo dotyczy PySR. Surowe wyniki użyte w raporcie znajdują się
-w katalogu \texttt{results/benchmark/}.
+maszyny. To samo dotyczy PySR. W repozytorium znajdują się plan uruchomień,
+\texttt{environment.txt}, plik \texttt{runs.csv} ze wszystkimi wzorami i metrykami
+oraz \texttt{summary.md}; surowe pliki poszczególnych uruchomień (predykcje, fronty
+Pareta, logi) są dołączone do oddawanego archiwum, a dane można odtworzyć
+programem \texttt{sr\_generate} i sprawdzić skrótami SHA-256.
 
 \begin{thebibliography}{99}
 \bibitem{koza} J. R. Koza, \emph{Genetic Programming: On the Programming of

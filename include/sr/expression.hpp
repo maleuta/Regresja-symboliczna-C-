@@ -66,6 +66,35 @@ private:
     std::vector<Expression> children_;
 };
 
+// Column-wise evaluation of many trees on one dataset: the hot path of the search. The data are
+// transposed once; every node is computed for the whole column at a time, built-in operators as
+// plain loops (custom ones through their std::function), and subtrees without variables once as
+// scalars. Values and errors equal those of evaluate()/predict(): any nonfinite intermediate
+// value throws domain_error. Not thread-safe; the returned span is valid until the next call.
+class Evaluator {
+public:
+    Evaluator(const FunctionRegistry& functions, const Dataset& dataset);
+    ~Evaluator();
+    Evaluator(const Evaluator&) = delete;
+    Evaluator& operator=(const Evaluator&) = delete;
+    std::span<const double> predict(const Expression& expression);
+    std::size_t rows() const { return rows_; }
+
+    struct Value;  // a computed column or a scalar
+    struct Node;   // a compiled instruction
+
+private:
+    const FunctionRegistry* functions_;
+    std::vector<std::string> names_;
+    std::vector<std::vector<double>> columns_;
+    std::size_t rows_;
+    std::vector<Node> program_;
+    std::vector<std::vector<double>> buffers_;  // reused column buffers
+    std::vector<std::size_t> free_;             // indices of unused buffers
+    std::vector<Value> stack_;
+    std::vector<double> result_;
+};
+
 // Invalid inputs/operators throw invalid_argument; nonfinite arithmetic throws domain_error.
 double evaluate(const Expression& expression, const FunctionRegistry& functions,
                 std::span<const std::string> variable_names, std::span<const double> values);

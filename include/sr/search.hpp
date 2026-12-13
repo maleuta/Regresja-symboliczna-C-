@@ -20,7 +20,12 @@ using Random = std::mt19937_64;
 // ---------------------------------------------------------------- constant optimization
 
 struct ConstantOptimizationOptions {
-    std::size_t max_evaluations = 60;  // objective calls, including the starting point
+    // coordinate: coordinate search with a parabolic step (below). bfgs: quasi-Newton BFGS with
+    // central-difference gradients and a backtracking line search (as PySR uses BFGS), followed by
+    // the coordinate search for any evaluations left; better for coupled nonlinear constants.
+    enum class Method { coordinate, bfgs };
+    Method method = Method::bfgs;
+    std::size_t max_evaluations = 200;  // objective calls, including the starting point
     double initial_step = 0.5;         // first step for constant c is initial_step * max(1, |c|)
     double min_step = 1e-10;           // relative step below which a coordinate is converged
 };
@@ -146,7 +151,13 @@ struct SearchOptions {
     std::size_t max_attempts = 10;      // proposals per offspring before keeping the parent
     std::size_t initial_max_size = 7;   // also caps the size of a newly grown subtree
     double constant_scale = 1;          // new constants are drawn from N(0, constant_scale^2)
-    double optimize_probability = 0.05; // chance to optimize constants of an offspring
+    double optimize_probability = 0.15; // chance to optimize constants of an offspring
+    // Adaptive parsimony, as in PySR: tournaments rank members by
+    // train_loss * exp(parsimony_scaling * share of the member's complexity in the population),
+    // so over-represented sizes lose and the population does not drift to max_size. 0 = plain loss.
+    double parsimony_scaling = 10;
+    // Simplify every offspring (see sr::simplify) before it is evaluated.
+    bool simplify = true;
     ConstantOptimizationOptions optimization;
     // Model selection: the least complex Pareto entry whose selection loss is
     // <= max(min_loss * (1 + selection_tolerance), 1e-12 * loss of the simplest entry).
@@ -157,6 +168,13 @@ struct SearchOptions {
 
 // Throws std::invalid_argument describing the first inconsistent option.
 void validate(const SearchOptions& options, const FunctionRegistry& functions, const Dataset& train);
+
+// ---------------------------------------------------------------- simplification
+
+// Folds every subtree without variables into one constant (when its value is finite) and applies
+// x - x = 0, x / x = 1, x * 1 = x, 1 * x = x, x * 0 = 0, x + 0 = x, 0 + x = x, x - 0 = x, x / 1 = x
+// bottom-up. The result never has more nodes than the input.
+Expression simplify(const Expression& expression, const FunctionRegistry& functions);
 
 // ---------------------------------------------------------------- variation operators
 

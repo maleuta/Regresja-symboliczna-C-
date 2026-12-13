@@ -119,14 +119,15 @@ Sprawdzony przebieg (ok. 4 minuty, Release):
 1. `build-rel/sr_template` — dwa szablony. Pokazać, że w `f` zostaje tylko `t`
    (`v0` nie jest dozwolone), wynik `f = -4.905·t·t` oraz fazę `2t + 0,3` w `1.5*cos(f(t))`.
    Ostatnia linia każdego bloku potwierdza, że struktura zewnętrzna została zachowana.
-2. Krótkie porównanie jednego przypadku na żywo (zamrożone dane z `results/benchmark/data`):
+2. Krótkie porównanie jednego przypadku na żywo. Dane z `build-rel/sr_generate artifacts/data` są identyczne z użytymi
+   w pomiarach (SHA-256 w `results/benchmark/environment.txt`):
 
    ```sh
-   build-rel/sr_benchmark plan results/benchmark/data artifacts/demo/plan.csv --budget 5 --seeds 0
-   build-rel/sr_benchmark search artifacts/demo/plan.csv results/benchmark/data artifacts/demo/cpp --only projectile_noisy_s0
-   .venv/bin/python baseline/run_pysr.py --plan artifacts/demo/plan.csv --data results/benchmark/data \
+   build-rel/sr_benchmark plan artifacts/data artifacts/demo/plan.csv --budget 5 --seeds 0
+   build-rel/sr_benchmark search artifacts/demo/plan.csv artifacts/data artifacts/demo/cpp --only projectile_noisy_s0
+   .venv/bin/python baseline/run_pysr.py --plan artifacts/demo/plan.csv --data artifacts/data \
        --output artifacts/demo/pysr --only projectile_noisy_s0      # ok. 30 s importu i rozgrzewki JIT
-   build-rel/sr_benchmark compare artifacts/demo/plan.csv results/benchmark/data artifacts/demo
+   build-rel/sr_benchmark compare artifacts/demo/plan.csv artifacts/data artifacts/demo
    ```
 
    Brakujące przebiegi pozostałych 17 wierszy planu `compare` raportuje jako `missing`;

@@ -1,2 +1,0 @@
-system,problem,variant,seed,status,complexity,train_mse,validation_mse,search_s,time_to_target_s,stop_reason,evaluations,equation
-pysr,spring,clean,0,ok,5,0.0,0.0,90.62301645600019,0.6546730995178223,time_limit,,(x * 2.5) - -0.75

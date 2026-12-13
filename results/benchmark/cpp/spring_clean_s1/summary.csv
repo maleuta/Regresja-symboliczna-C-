@@ -1,2 +1,0 @@
-system,problem,variant,seed,status,complexity,train_mse,validation_mse,search_s,time_to_target_s,stop_reason,evaluations,equation
-cpp,spring,clean,1,ok,5,0,0,90.000393106000004,0.0034766580000000001,time_limit,6986060,"-(*(2.5, x), -0.75)"

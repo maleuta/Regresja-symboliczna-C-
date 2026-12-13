@@ -1,9 +1,11 @@
 #include "sr/expression.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cmath>
 #include <iomanip>
 #include <locale>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -66,64 +68,6 @@ void collect_constants(const Expression& expression, std::vector<double>& output
 
 void require_index(const Expression& expression, std::size_t index) {
     if (index >= expression.size()) throw std::out_of_range("Expression node index out of range");
-}
-
-// Postfix program with operators and variables resolved once per tree, so that predicting
-// many rows does not repeat name lookups. Semantics match evaluate_tree exactly.
-struct Instruction {
-    Expression::Kind kind;
-    double value = 0;
-    std::size_t variable = 0;
-    const UnaryFunction* unary = nullptr;
-    const BinaryFunction* binary = nullptr;
-};
-
-void compile(const Expression& expression, const FunctionRegistry& functions,
-             std::span<const std::string> names, std::vector<Instruction>& program) {
-    for (const auto& child : expression.children()) compile(child, functions, names, program);
-    Instruction instruction{expression.kind()};
-    switch (expression.kind()) {
-    case Expression::Kind::constant:
-        instruction.value = expression.value();
-        break;
-    case Expression::Kind::variable: {
-        const auto found = std::find(names.begin(), names.end(), expression.name());
-        if (found == names.end()) throw std::invalid_argument("Unknown variable: " + expression.name());
-        instruction.variable = static_cast<std::size_t>(found - names.begin());
-        break;
-    }
-    case Expression::Kind::unary:
-        instruction.unary = &functions.unary(expression.name());
-        break;
-    case Expression::Kind::binary:
-        instruction.binary = &functions.binary(expression.name());
-        break;
-    }
-    program.push_back(instruction);
-}
-
-double run(std::span<const Instruction> program, std::span<const double> row, std::vector<double>& stack) {
-    stack.clear();
-    for (const auto& instruction : program) {
-        switch (instruction.kind) {
-        case Expression::Kind::constant:
-            stack.push_back(instruction.value);
-            break;
-        case Expression::Kind::variable:
-            stack.push_back(row[instruction.variable]);
-            break;
-        case Expression::Kind::unary:
-            stack.back() = finite((*instruction.unary)(stack.back()));
-            break;
-        case Expression::Kind::binary: {
-            const double right = stack.back();
-            stack.pop_back();
-            stack.back() = finite((*instruction.binary)(stack.back(), right));
-            break;
-        }
-        }
-    }
-    return stack.back();
 }
 
 void append_tree(std::ostream& output, const Expression& expression, const std::string& prefix,
@@ -311,15 +255,9 @@ double evaluate(const Expression& expression, const FunctionRegistry& functions,
 
 std::vector<double> predict(const Expression& expression, const FunctionRegistry& functions,
                             const Dataset& dataset) {
-    dataset.validate();  // checks names, row widths and finiteness once for all rows
-    std::vector<double> predictions;
-    predictions.reserve(dataset.inputs.size());
-    std::vector<Instruction> program;
-    compile(expression, functions, dataset.feature_names, program);
-    std::vector<double> stack;
-    stack.reserve(program.size());
-    for (const auto& row : dataset.inputs) predictions.push_back(run(program, row, stack));
-    return predictions;
+    Evaluator evaluator(functions, dataset);  // validates the dataset once for all rows
+    const auto values = evaluator.predict(expression);
+    return {values.begin(), values.end()};
 }
 
 double mean_loss(std::span<const double> predictions, std::span<const double> targets,
@@ -327,13 +265,226 @@ double mean_loss(std::span<const double> predictions, std::span<const double> ta
     if (predictions.empty() || predictions.size() != targets.size() || !loss) {
         throw std::invalid_argument("Loss requires nonempty equal-sized arrays and a callable");
     }
-    double mean = 0;
+    double sum = 0;
     for (std::size_t i = 0; i < predictions.size(); ++i) {
         const double cost = finite(loss(finite(predictions[i]), finite(targets[i])));
         if (cost < 0) throw std::domain_error("Loss must be nonnegative");
-        mean += (cost - mean) / static_cast<double>(i + 1);
+        sum += cost;
     }
-    return finite(mean);
+    return finite(sum / static_cast<double>(predictions.size()));
+}
+
+
+// ---------------------------------------------------------------- column-wise evaluator
+
+namespace {
+
+enum class Op {
+    constant, variable, add, subtract, multiply, divide, power, sine, cosine, square, exponential, root,
+    logarithm, custom_unary, custom_binary
+};
+
+Op builtin_binary(const std::string& name) {
+    if (name == "+") return Op::add;
+    if (name == "-") return Op::subtract;
+    if (name == "*") return Op::multiply;
+    if (name == "/") return Op::divide;
+    if (name == "pow") return Op::power;
+    return Op::custom_binary;
+}
+
+Op builtin_unary(const std::string& name) {
+    if (name == "sin") return Op::sine;
+    if (name == "cos") return Op::cosine;
+    if (name == "square") return Op::square;
+    if (name == "exp") return Op::exponential;
+    if (name == "sqrt") return Op::root;
+    if (name == "log") return Op::logarithm;
+    return Op::custom_unary;
+}
+
+// Built-in names cannot be registered twice, so a built-in name always means the built-in
+// function; its semantics here equal the registry lambda followed by the finite() check
+// (e.g. x/0 is +-inf or NaN, both rejected, exactly like the explicit division check).
+double apply_unary(Op op, double x) {
+    switch (op) {
+    case Op::sine: return std::sin(x);
+    case Op::cosine: return std::cos(x);
+    case Op::square: return x * x;
+    case Op::exponential: return std::exp(x);
+    case Op::root: return std::sqrt(x);
+    case Op::logarithm: return std::log(x);
+    default: throw std::logic_error("Not a built-in unary operator");
+    }
+}
+
+double apply_binary(Op op, double a, double b) {
+    switch (op) {
+    case Op::add: return a + b;
+    case Op::subtract: return a - b;
+    case Op::multiply: return a * b;
+    case Op::divide: return a / b;
+    case Op::power: return std::pow(a, b);
+    default: throw std::logic_error("Not a built-in binary operator");
+    }
+}
+
+void require_finite(std::span<const double> values) {
+    bool bad = false;
+    for (const double x : values) bad |= !(x - x == 0);  // false only for inf and NaN; vectorizes
+    if (bad) throw std::domain_error("Expression or loss produced a nonfinite value");
+}
+
+} // namespace
+
+struct Evaluator::Node {
+    Op op;
+    double value = 0;
+    std::size_t variable = 0;
+    const UnaryFunction* unary = nullptr;
+    const BinaryFunction* binary = nullptr;
+};
+
+struct Evaluator::Value {
+    const double* data = nullptr;  // nullptr: scalar
+    double scalar = 0;
+    std::size_t buffer = SIZE_MAX;  // owned buffer, SIZE_MAX for scalars and input columns
+};
+
+Evaluator::Evaluator(const FunctionRegistry& functions, const Dataset& dataset)
+    : functions_(&functions), names_(dataset.feature_names), rows_(dataset.inputs.size()) {
+    dataset.validate();
+    columns_.assign(names_.size(), std::vector<double>(rows_));
+    for (std::size_t r = 0; r < rows_; ++r) {
+        for (std::size_t c = 0; c < names_.size(); ++c) columns_[c][r] = dataset.inputs[r][c];
+    }
+}
+
+Evaluator::~Evaluator() = default;
+
+std::span<const double> Evaluator::predict(const Expression& expression) {
+    // Compile to postfix with resolved names, so that unknown names fail before any arithmetic.
+    program_.clear();
+    const auto compile_node = [&](auto&& self, const Expression& node) -> void {
+        for (const auto& child : node.children()) self(self, child);
+        Node instruction{Op::constant};
+        switch (node.kind()) {
+        case Expression::Kind::constant:
+            instruction.value = node.value();
+            break;
+        case Expression::Kind::variable: {
+            const auto found = std::find(names_.begin(), names_.end(), node.name());
+            if (found == names_.end()) throw std::invalid_argument("Unknown variable: " + node.name());
+            instruction.op = Op::variable;
+            instruction.variable = static_cast<std::size_t>(found - names_.begin());
+            break;
+        }
+        case Expression::Kind::unary:
+            instruction.unary = &functions_->unary(node.name());
+            instruction.op = builtin_unary(node.name());
+            break;
+        case Expression::Kind::binary:
+            instruction.binary = &functions_->binary(node.name());
+            instruction.op = builtin_binary(node.name());
+            break;
+        }
+        program_.push_back(instruction);
+    };
+    compile_node(compile_node, expression);
+
+    // All buffers are free at the start, also after an evaluation that threw midway.
+    free_.resize(buffers_.size());
+    std::iota(free_.begin(), free_.end(), std::size_t{0});
+    const auto acquire = [&]() {
+        if (free_.empty()) {
+            buffers_.emplace_back(rows_);
+            return buffers_.size() - 1;
+        }
+        const auto index = free_.back();
+        free_.pop_back();
+        return index;
+    };
+    const auto release = [&](const Value& value) {
+        if (value.buffer != SIZE_MAX) free_.push_back(value.buffer);
+    };
+    auto& stack = stack_;
+    stack.clear();
+    for (const auto& node : program_) {
+        switch (node.op) {
+        case Op::constant:
+            stack.push_back({nullptr, node.value});
+            continue;
+        case Op::variable:
+            stack.push_back({columns_[node.variable].data()});
+            continue;
+        default:
+            break;
+        }
+        const bool unary = node.unary != nullptr;
+        if (unary) {
+            const Value argument = stack.back();
+            stack.pop_back();
+            const auto call = [&](double x) {
+                return node.op == Op::custom_unary ? (*node.unary)(x) : apply_unary(node.op, x);
+            };
+            if (!argument.data) {
+                stack.push_back({nullptr, finite(call(argument.scalar))});
+                continue;
+            }
+            const auto target = argument.buffer != SIZE_MAX ? argument.buffer : acquire();
+            auto& out = buffers_[target];
+            const double* in = argument.data;
+            switch (node.op) {
+            case Op::square: for (std::size_t i = 0; i < rows_; ++i) out[i] = in[i] * in[i]; break;
+            case Op::custom_unary: for (std::size_t i = 0; i < rows_; ++i) out[i] = (*node.unary)(in[i]); break;
+            default: for (std::size_t i = 0; i < rows_; ++i) out[i] = apply_unary(node.op, in[i]); break;
+            }
+            require_finite(out);
+            stack.push_back({out.data(), 0, target});
+            continue;
+        }
+        const Value right = stack.back();
+        stack.pop_back();
+        const Value left = stack.back();
+        stack.pop_back();
+        const auto call = [&](double a, double b) {
+            return node.op == Op::custom_binary ? (*node.binary)(a, b) : apply_binary(node.op, a, b);
+        };
+        if (!left.data && !right.data) {
+            stack.push_back({nullptr, finite(call(left.scalar, right.scalar))});
+            continue;
+        }
+        // Reuse a buffer owned by an operand; the other one (if owned) is released afterwards.
+        std::size_t target = left.buffer != SIZE_MAX ? left.buffer : right.buffer != SIZE_MAX ? right.buffer : acquire();
+        auto& out = buffers_[target];
+        const auto loop = [&](auto&& operation) {
+            if (left.data && right.data) {
+                for (std::size_t i = 0; i < rows_; ++i) out[i] = operation(left.data[i], right.data[i]);
+            } else if (left.data) {
+                const double b = right.scalar;
+                for (std::size_t i = 0; i < rows_; ++i) out[i] = operation(left.data[i], b);
+            } else {
+                const double a = left.scalar;
+                for (std::size_t i = 0; i < rows_; ++i) out[i] = operation(a, right.data[i]);
+            }
+        };
+        switch (node.op) {
+        case Op::add: loop([](double a, double b) { return a + b; }); break;
+        case Op::subtract: loop([](double a, double b) { return a - b; }); break;
+        case Op::multiply: loop([](double a, double b) { return a * b; }); break;
+        case Op::divide: loop([](double a, double b) { return a / b; }); break;
+        case Op::power: loop([](double a, double b) { return std::pow(a, b); }); break;
+        default: loop([&](double a, double b) { return (*node.binary)(a, b); }); break;
+        }
+        if (left.buffer != SIZE_MAX && left.buffer != target) release(left);
+        if (right.buffer != SIZE_MAX && right.buffer != target) release(right);
+        require_finite(out);
+        stack.push_back({out.data(), 0, target});
+    }
+    const Value top = stack.back();
+    if (top.data) return {top.data, rows_};  // a buffer or an input column, unchanged until the next call
+    result_.assign(rows_, top.scalar);
+    return result_;
 }
 
 } // namespace sr

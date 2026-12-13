@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -279,6 +280,69 @@ void variation_property_tests() {
                            "binary operator sin"), "Arity is part of admissibility");
 }
 
+void evaluator_reuse_tests() {
+    // One Evaluator for many trees, including ones that fail midway, gives the same values as a
+    // fresh prediction for each tree: buffers are reused correctly.
+    sr::SearchOptions options;
+    options.unary_operators = {"sin", "cos", "square", "exp", "sqrt", "log"};
+    options.binary_operators = {"+", "-", "*", "/", "pow"};
+    options.constraints.exponent = sr::ExponentLimit{.constant_only = false};
+    const auto data = sr::generate_data(sr::physical_problems()[1], 24, 6);
+    const sr::Variation variation(options, data.feature_names);
+    sr::FunctionRegistry functions;
+    sr::Evaluator evaluator(functions, data);
+    sr::Random random(23);
+    std::size_t failures = 0;
+    for (int i = 0; i < 400; ++i) {
+        const auto tree = variation.random_tree(random, 1 + static_cast<std::size_t>(i % 19));
+        std::optional<std::vector<double>> fresh;
+        try { fresh = sr::predict(tree, functions, data); } catch (const std::domain_error&) {}
+        try {
+            const auto values = evaluator.predict(tree);
+            check(fresh && std::vector<double>(values.begin(), values.end()) == *fresh, "Reused evaluator differs: " + tree.to_string());
+        } catch (const std::domain_error&) {
+            check(!fresh, "Reused evaluator fails only where prediction fails: " + tree.to_string());
+            ++failures;
+        }
+    }
+    check(failures > 0, "Some trees are undefined, so failures midway are exercised");
+    throws([&] { evaluator.predict(E::variable("mass")); });
+}
+
+void simplify_tests() {
+    sr::FunctionRegistry functions;
+    const auto x = E::variable("x");
+    const auto text = [&](const E& expression) { return sr::simplify(expression, functions).to_string(); };
+    check(text(E::binary("+", E::binary("*", E::constant(2), E::constant(3)), x)) == "+(6, x)", "Constants are folded");
+    check(text(E::unary("cos", E::constant(0))) == "1", "Unary constant folded");
+    check(text(E::binary("-", E::binary("*", x, x), E::binary("*", x, x))) == "0", "x - x = 0");
+    check(text(E::binary("/", E::unary("sin", x), E::unary("sin", x))) == "1", "x / x = 1");
+    check(text(E::binary("*", E::constant(1), x)) == "x" && text(E::binary("*", x, E::constant(1))) == "x", "x * 1 = x");
+    check(text(E::binary("+", x, E::binary("-", E::constant(2), E::constant(2)))) == "x", "x + 0 = x after folding");
+    check(text(E::binary("*", E::constant(0), x)) == "0" && text(E::binary("/", x, E::constant(1))) == "x", "x * 0 and x / 1");
+    check(text(E::binary("/", E::constant(1), E::constant(0))) == "/(1, 0)", "Undefined constants are not folded");
+
+    // Never larger, and equal values wherever the original is defined.
+    sr::SearchOptions options;
+    options.unary_operators = {"cos", "exp"};
+    const auto data = spring(16, 9);
+    const sr::Variation variation(options, data.feature_names);
+    sr::Random random(31);
+    std::size_t changed = 0;
+    for (int i = 0; i < 300; ++i) {
+        const auto tree = variation.random_tree(random, 1 + static_cast<std::size_t>(i % 15));
+        const auto simpler = sr::simplify(tree, functions);
+        check(simpler.size() <= tree.size(), "Simplification never grows a tree");
+        changed += simpler.size() < tree.size();
+        try {
+            const auto expected = sr::predict(tree, functions, data);
+            check(sr::predict(simpler, functions, data) == expected, "Simplification keeps the values: " + tree.to_string());
+        } catch (const std::domain_error&) {
+        }
+    }
+    check(changed > 0, "Random trees contain simplifiable parts");
+}
+
 void constant_optimization_tests() {
     const auto data = spring(64, 7);
     sr::FunctionRegistry functions;
@@ -289,9 +353,33 @@ void constant_optimization_tests() {
     const auto fitted = sr::optimize_constants(start, mse, {.max_evaluations = 200});
     near(fitted.expression.constants()[0], 2.5, 1e-9);
     near(fitted.expression.constants()[1], 0.75, 1e-9);
-    check(fitted.loss < 1e-18 && fitted.loss < mse(start), "Coordinate search fits a linear model");
+    check(fitted.loss < 1e-18 && fitted.loss < mse(start), "The default optimizer fits a linear model");
     check(fitted.evaluations <= 200, "Evaluation budget");
     near(fitted.loss, mse(fitted.expression), 0);
+
+    using Method = sr::ConstantOptimizationOptions::Method;
+    const auto coordinate = sr::optimize_constants(start, mse, {.method = Method::coordinate, .max_evaluations = 200});
+    near(coordinate.expression.constants()[0], 2.5, 1e-9);
+    near(coordinate.expression.constants()[1], 0.75, 1e-9);
+    check(coordinate.evaluations <= 200, "Coordinate search fits a linear model within its budget");
+
+    // BFGS fits coupled nonlinear constants: 2*exp(-0.3t)*cos(3t + 0.5) from a nearby start.
+    const auto damped = sr::generate_data(sr::extended_problems()[7], 128, 3);
+    const auto damped_mse = [&](const E& expression) {
+        try {
+            return sr::mean_loss(sr::predict(expression, functions, damped), damped.targets, functions.loss("mse"));
+        } catch (const std::domain_error&) {
+            return std::numeric_limits<double>::infinity();
+        }
+    };
+    const auto t = E::variable("t");
+    const auto oscillation = E::binary(
+        "*", E::binary("*", E::constant(1.7), E::unary("exp", E::binary("*", E::constant(-0.2), t))),
+        E::unary("cos", E::binary("+", E::binary("*", E::constant(2.95), t), E::constant(0.4))));
+    const auto nonlinear = sr::optimize_constants(oscillation, damped_mse, {.method = Method::bfgs, .max_evaluations = 600});
+    const std::vector<double> truth{2, -0.3, 3, 0.5};
+    for (std::size_t i = 0; i < truth.size(); ++i) near(nonlinear.expression.constants()[i], truth[i], 1e-6);
+    check(nonlinear.evaluations <= 600 && nonlinear.loss < 1e-20, "BFGS fits coupled nonlinear constants");
 
     const auto limited = sr::optimize_constants(start, mse, {.max_evaluations = 5});
     check(limited.evaluations <= 5 && limited.loss <= mse(start), "Small budget is respected");
@@ -409,11 +497,18 @@ void observer_tests() {
               "Tournament reports its contestants and winner");
         check(std::set<std::size_t>(draw.contestants.begin(), draw.contestants.end()).size() == draw.contestants.size(),
               "Contestants are distinct");
+        // Ranking score: train loss times exp(parsimony_scaling * share of the complexity).
+        std::map<std::size_t, std::size_t> sizes;
+        for (const auto& member : event.population) ++sizes[member.complexity()];
+        const auto score = [&](std::size_t index) {
+            const auto& member = event.population[index];
+            const double share = static_cast<double>(sizes[member.complexity()]) / static_cast<double>(event.population.size());
+            return member.train_loss * std::exp(options.parsimony_scaling * share);
+        };
         for (std::size_t k = 0; k < draw.contestants.size(); ++k) {
             check(draw.contestants[k] < event.population.size(), "Contestant is a population index");
-            check(k == 0 || event.population[draw.contestants[k - 1]].train_loss <=
-                                event.population[draw.contestants[k]].train_loss,
-                  "Contestants are ranked by train loss");
+            check(k == 0 || score(draw.contestants[k - 1]) <= score(draw.contestants[k]),
+                  "Contestants are ranked by the parsimony-adjusted loss");
         }
         check(&event.population[draw.contestants[draw.winner]] == &selected, "Winner is the selected parent");
     };
@@ -601,6 +696,8 @@ int main() {
         option_validation_tests();
         predict_matches_evaluate_tests();
         variation_property_tests();
+        evaluator_reuse_tests();
+        simplify_tests();
         constant_optimization_tests();
         search_tests();
         observer_tests();

@@ -30,7 +30,7 @@ constexpr const char* usage =
     "Usage:\n"
     "  sr_benchmark plan DATA_DIR PLAN.csv [--budget S] [--seeds 0,1,2] [--suite main|extended]\n"
     "      frozen run list: problem, variant, seed, budget, limits, operators, target loss\n"
-    "  sr_benchmark search PLAN.csv DATA_DIR OUTPUT_DIR [--only RUN] [--shard K/N]\n"
+    "  sr_benchmark search PLAN.csv DATA_DIR OUTPUT_DIR [--only RUN] [--shard K/N] [--set NAME=VALUE]...\n"
     "      C++ runs, one directory per run: summary.csv, predictions.csv, hall_of_fame.csv\n"
     "  sr_benchmark eval DATA_DIR OUTPUT.csv [--seconds S]\n"
     "      expression evaluation microbenchmark on the true formulas\n"
@@ -253,8 +253,29 @@ Shard parse_shard(const std::optional<std::string>& text) {
     return shard;
 }
 
+// --set NAME=VALUE overrides search settings for ablation studies; the plan stays the same.
+void apply_setting(sr::SearchOptions& options, const std::string& setting) {
+    const auto equals = setting.find('=');
+    if (equals == std::string::npos) throw std::invalid_argument("--set expects NAME=VALUE");
+    const auto name = setting.substr(0, equals), value = setting.substr(equals + 1);
+    if (name == "population") options.population_size = to_size(value);
+    else if (name == "parsimony") options.parsimony_scaling = to_double(value);
+    else if (name == "simplify") options.simplify = value == "1" || value == "true";
+    else if (name == "optimize") options.optimize_probability = to_double(value);
+    else if (name == "crossover") options.crossover_probability = to_double(value);
+    else if (name == "tournament") options.tournament_size = to_size(value);
+    else if (name == "win_probability") options.tournament_win_probability = to_double(value);
+    else if (name == "optimizer_evaluations") options.optimization.max_evaluations = to_size(value);
+    else if (name == "optimizer") {
+        if (value != "bfgs" && value != "coordinate") throw std::invalid_argument("optimizer=bfgs|coordinate");
+        options.optimization.method = value == "bfgs" ? sr::ConstantOptimizationOptions::Method::bfgs
+                                                      : sr::ConstantOptimizationOptions::Method::coordinate;
+    }
+    else throw std::invalid_argument("Unknown setting: " + name);
+}
+
 void search(const fs::path& plan_path, const fs::path& data, const fs::path& output_root,
-            const std::optional<std::string>& only, Shard shard) {
+            const std::optional<std::string>& only, Shard shard, const std::vector<std::string>& settings) {
     const auto plan = read_plan(plan_path);
     sr::FunctionRegistry functions;
     for (std::size_t index = 0; index < plan.size(); ++index) {
@@ -277,6 +298,7 @@ void search(const fs::path& plan_path, const fs::path& data, const fs::path& out
             options.iterations = std::numeric_limits<std::size_t>::max();
             options.time_limit_seconds = row.budget;
             options.seed = row.seed;
+            for (const auto& setting : settings) apply_setting(options, setting);
             // The search always uses the whole budget; observers (which do not change the run)
             // record when the best train loss first reached the target loss.
             const auto started = Clock::now();
@@ -343,12 +365,14 @@ void eval_benchmark(const fs::path& data, const fs::path& path, double seconds) 
         const auto train = sr::read_csv(data_file(data, problem, "clean", "train"));
         const auto check = sr::mean_loss(sr::predict(formula, functions, train), train.targets, functions.loss("mse"));
         if (check > 1e-20) throw std::logic_error("Microbenchmark formula does not match the data: " + problem);
+        // The search evaluates candidates through one Evaluator per dataset, as timed here.
+        sr::Evaluator evaluator(functions, train);
         std::size_t repeats = 0;
         double sink = 0;
         const auto started = Clock::now();
         double elapsed = 0;
         while (elapsed < seconds) {
-            for (int i = 0; i < 100; ++i) sink += sr::predict(formula, functions, train).back();
+            for (int i = 0; i < 100; ++i) sink += evaluator.predict(formula).back();
             repeats += 100;
             elapsed = std::chrono::duration<double>(Clock::now() - started).count();
         }
@@ -433,10 +457,12 @@ std::string fixed(double value, int digits) {
 std::string tex_number(double value) {
     if (!std::isfinite(value)) return "--";
     if (value == 0) return "$0$";
-    const auto exponent = static_cast<int>(std::floor(std::log10(std::abs(value))));
-    double mantissa = value / std::pow(10.0, exponent);
-    std::string text = fixed(mantissa, 1);
-    if (text == "10.0" || text == "-10.0") return tex_number(value * 1.0000001);
+    auto exponent = static_cast<int>(std::floor(std::log10(std::abs(value))));
+    std::string text = fixed(value / std::pow(10.0, exponent), 1);
+    if (text == "10.0" || text == "-10.0") {  // e.g. 9.96e-6 rounds to 1.0e-5
+        ++exponent;
+        text = fixed(value / std::pow(10.0, exponent), 1);
+    }
     std::replace(text.begin(), text.end(), '.', ',');
     const auto comma = text.find(',');
     text.replace(comma, 1, "{,}");
@@ -783,7 +809,11 @@ int main(int argc, char** argv) {
             if (suite != "main" && suite != "extended") throw std::invalid_argument("--suite main|extended");
             make_plan(args[1], args[2], budget, parse_seeds(option("--seeds", 3).value_or("0,1,2")), suite == "extended");
         } else if (command == "search" && args.size() >= 4) {
-            search(args[1], args[2], args[3], option("--only", 4), parse_shard(option("--shard", 4)));
+            std::vector<std::string> settings;
+            for (std::size_t i = 4; i + 1 < args.size(); ++i) {
+                if (args[i] == "--set") settings.push_back(args[i + 1]);
+            }
+            search(args[1], args[2], args[3], option("--only", 4), parse_shard(option("--shard", 4)), settings);
         } else if (command == "eval" && args.size() >= 3) {
             eval_benchmark(args[1], args[2], to_double(option("--seconds", 3).value_or("2")));
         } else if (command == "compare" && args.size() >= 4) {
