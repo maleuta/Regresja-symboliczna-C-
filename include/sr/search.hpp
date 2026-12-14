@@ -93,6 +93,26 @@ struct SearchObserver {
     std::function<void(const IterationSnapshot&)> on_iteration;
 };
 
+// ---------------------------------------------------------------- expression template
+
+// Fixed outer structure with exactly one placeholder variable marking the learned subtree,
+// e.g. structure +(*(v0, t), f) with placeholder f: the search evolves only f.
+// The outer structure, including its constants, never changes. The learned subtree uses the
+// search operators and SearchOptions::variables (its explicit allowed-variable list); the outer
+// structure may use any registered operator and any dataset feature.
+struct ExpressionTemplate {
+    Expression structure;
+    std::string placeholder = "f";
+
+    // Preorder index of the placeholder; throws std::invalid_argument unless it occurs exactly once.
+    std::size_t placeholder_index() const;
+    Expression compose(const Expression& learned) const;
+    // True when `full` is the structure with some subtree at the placeholder position.
+    bool matches(const Expression& full) const;
+    // Learned subtree of a composed expression; throws std::invalid_argument if it does not match.
+    Expression learned_part(const Expression& full) const;
+};
+
 // ---------------------------------------------------------------- search configuration
 
 // Relative frequencies of mutation kinds; kinds that cannot be applied to a tree are skipped.
@@ -110,9 +130,12 @@ struct SearchOptions {
     // there are used by the search without changing its code.
     std::vector<std::string> unary_operators;
     std::vector<std::string> binary_operators{"+", "-", "*", "/"};
-    std::vector<std::string> variables;  // empty: all dataset features
+    std::vector<std::string> variables;  // allowed variables of the learned expression; empty: all features
     std::string loss = "mse";
+    // Constraints apply to the whole (composed) expression. With a template, the learned subtree
+    // receives the remaining size, depth and argument budgets, see subtree_constraints.
     Constraints constraints;
+    std::optional<ExpressionTemplate> expression_template;
 
     std::size_t population_size = 64;
     std::size_t iterations = 40;  // one iteration creates population_size offspring
@@ -139,10 +162,19 @@ struct SearchOptions {
 // Throws std::invalid_argument describing the first inconsistent option.
 void validate(const SearchOptions& options, const FunctionRegistry& functions, const Dataset& train);
 
+// Constraints for the learned subtree such that every admissible subtree composes into an
+// admissible whole expression: size and depth budgets left by the structure and the argument
+// limits of the operators enclosing the placeholder. Without a template returns options.constraints.
+// Throws std::invalid_argument when the structure leaves no room or the placeholder is a
+// restricted exponent.
+Constraints subtree_constraints(const SearchOptions& options);
+
 // ---------------------------------------------------------------- variation operators
 
 // Grows and edits trees using only the configured operators and variables. Raw edits may
 // violate constraints; mutate/crossover retry and return only admissible trees.
+// With an expression template the trees are learned subtrees, checked against
+// subtree_constraints(options); compose them with ExpressionTemplate::compose.
 class Variation {
 public:
     enum class Mutation { perturb_constant, change_operator, replace_leaf, replace_subtree, insert_node, delete_node };

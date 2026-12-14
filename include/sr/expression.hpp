@@ -5,6 +5,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -65,6 +66,15 @@ private:
     std::string name_;
     std::vector<Expression> children_;
 };
+
+// Structural equality: same kinds, names, constant values and children.
+bool same_structure(const Expression& first, const Expression& second);
+
+// Parses the prefix notation written by Expression::to_string, e.g. "+(*(2.5, x), 0.75)".
+// A name followed by "(" is an operator with one or two arguments; a token starting with a
+// digit, '.', or a sign followed by a digit or '.' is a constant; any other name is a variable.
+// parse_expression(e.to_string()) reproduces e exactly. Throws std::invalid_argument.
+Expression parse_expression(std::string_view text);
 
 // Invalid inputs/operators throw invalid_argument; nonfinite arithmetic throws domain_error.
 double evaluate(const Expression& expression, const FunctionRegistry& functions,

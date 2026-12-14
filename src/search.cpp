@@ -184,6 +184,99 @@ OptimizedExpression optimize_constants(const Expression& expression,
     return {std::move(best_expression), best, evaluations};
 }
 
+// ---------------------------------------------------------------- expression template
+
+std::size_t ExpressionTemplate::placeholder_index() const {
+    require(!placeholder.empty(), "Template placeholder name cannot be empty");
+    std::optional<std::size_t> found;
+    const auto nodes = nodes_of(structure);
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const Expression& node = *nodes[i].node;
+        if (node.kind() == Expression::Kind::variable && node.name() == placeholder) {
+            require(!found, "Template placeholder " + placeholder + " occurs more than once");
+            found = i;
+        }
+    }
+    require(found.has_value(), "Template structure does not contain the placeholder " + placeholder);
+    return *found;
+}
+
+Expression ExpressionTemplate::compose(const Expression& learned) const {
+    return structure.replaced(placeholder_index(), learned);
+}
+
+bool ExpressionTemplate::matches(const Expression& full) const {
+    const std::size_t index = placeholder_index();
+    if (index >= full.size()) return false;
+    return same_structure(full.replaced(index, Expression::variable(placeholder)), structure);
+}
+
+Expression ExpressionTemplate::learned_part(const Expression& full) const {
+    require(matches(full), "Expression does not match the template structure: " + full.to_string());
+    return full.subtree(placeholder_index());
+}
+
+namespace {
+
+void collect_symbols(const Expression& node, std::set<std::string>& unary, std::set<std::string>& binary,
+                     std::set<std::string>& variables) {
+    if (node.kind() == Expression::Kind::unary) unary.insert(node.name());
+    if (node.kind() == Expression::Kind::binary) binary.insert(node.name());
+    if (node.kind() == Expression::Kind::variable) variables.insert(node.name());
+    for (const auto& child : node.children()) collect_symbols(child, unary, binary, variables);
+}
+
+} // namespace
+
+Constraints subtree_constraints(const SearchOptions& options) {
+    const auto& constraints = options.constraints;
+    if (!options.expression_template) return constraints;
+    const auto& tmpl = *options.expression_template;
+    const std::size_t index = tmpl.placeholder_index();
+    if (auto message = sr::violation(tmpl.structure, constraints)) {
+        throw std::invalid_argument("Template structure violates the constraints: " + *message);
+    }
+    Constraints result = constraints;
+    require(constraints.max_size > tmpl.structure.size() - 1, "Template structure leaves no room within max_size");
+    result.max_size = constraints.max_size - (tmpl.structure.size() - 1);
+
+    // Walk from the root to the placeholder, shrinking the budget at every enclosing operator.
+    const Expression* node = &tmpl.structure;
+    std::size_t remaining = index, depth = 1;
+    while (remaining != 0) {
+        --remaining;
+        std::size_t argument = 0;
+        const Expression* next = nullptr;
+        for (const auto& child : node->children()) {
+            if (remaining < child.size()) {
+                next = &child;
+                break;
+            }
+            remaining -= child.size();
+            ++argument;
+        }
+        const auto found = constraints.arguments.find(node->name());
+        if (found != constraints.arguments.end()) {
+            const auto limit = argument == 0 ? found->second.first : found->second.second;
+            if (limit) {
+                const std::size_t outside = next->size() - 1;  // argument nodes other than the placeholder
+                require(*limit > outside, "Template leaves no room in argument " + std::to_string(argument + 1) +
+                                              " of " + node->name());
+                result.max_size = std::min(result.max_size, *limit - outside);
+            }
+        }
+        if (constraints.exponent && argument == 1 && node->kind() == Expression::Kind::binary &&
+            node->name() == constraints.exponent->operator_name) {
+            throw std::invalid_argument("Template placeholder cannot lie in the restricted exponent of " + node->name());
+        }
+        node = next;
+        ++depth;
+    }
+    require(constraints.max_depth >= depth, "Template structure leaves no room within max_depth");
+    result.max_depth = constraints.max_depth - (depth - 1);
+    return result;
+}
+
 // ---------------------------------------------------------------- options
 
 void validate(const SearchOptions& options, const FunctionRegistry& functions, const Dataset& train) {
@@ -235,17 +328,39 @@ void validate(const SearchOptions& options, const FunctionRegistry& functions, c
     catch (const std::invalid_argument&) { throw std::invalid_argument("Loss is not registered: " + options.loss); }
 
     options.constraints.validate();
+    std::set<std::string> template_unary, template_binary, template_variables;
+    if (const auto& tmpl = options.expression_template) {
+        tmpl->placeholder_index();
+        collect_symbols(tmpl->structure, template_unary, template_binary, template_variables);
+        require(!contains(train.feature_names, tmpl->placeholder),
+                "Template placeholder must not be a dataset feature: " + tmpl->placeholder);
+        for (const auto& name : template_variables) {
+            require(name == tmpl->placeholder || contains(train.feature_names, name),
+                    "Template variable is not a dataset feature: " + name);
+        }
+        for (const auto& name : template_unary) {
+            try { functions.unary(name); }
+            catch (const std::invalid_argument&) { throw std::invalid_argument("Template unary operator is not registered: " + name); }
+        }
+        for (const auto& name : template_binary) {
+            try { functions.binary(name); }
+            catch (const std::invalid_argument&) { throw std::invalid_argument("Template binary operator is not registered: " + name); }
+        }
+    }
     for (const auto& [name, limit] : options.constraints.arguments) {
-        if (contains(options.unary_operators, name)) {
+        if (contains(options.unary_operators, name) || template_unary.contains(name)) {
             require(!limit.second, "Unary operator " + name + " has no second argument");
         } else {
-            require(contains(options.binary_operators, name), "Argument limit for an operator outside the search set: " + name);
+            require(contains(options.binary_operators, name) || template_binary.contains(name),
+                    "Argument limit for an operator outside the search set: " + name);
         }
     }
     if (const auto& exponent = options.constraints.exponent) {
-        require(contains(options.binary_operators, exponent->operator_name),
+        require(contains(options.binary_operators, exponent->operator_name) ||
+                    template_binary.contains(exponent->operator_name),
                 "Exponent limit for a binary operator outside the search set: " + exponent->operator_name);
     }
+    if (options.expression_template) subtree_constraints(options);
 
     require_unique(options.variables, "variable");
     for (const auto& name : options.variables) {
@@ -257,7 +372,7 @@ void validate(const SearchOptions& options, const FunctionRegistry& functions, c
 
 Variation::Variation(const SearchOptions& options, std::vector<std::string> variables)
     : unary_(options.unary_operators), binary_(options.binary_operators), variables_(std::move(variables)),
-      constraints_(options.constraints), weights_(options.mutation_weights), max_attempts_(options.max_attempts),
+      constraints_(subtree_constraints(options)), weights_(options.mutation_weights), max_attempts_(options.max_attempts),
       new_subtree_size_(options.initial_max_size), constant_scale_(options.constant_scale) {
     constraints_.validate();
     require(!variables_.empty(), "Search needs at least one variable");
@@ -509,6 +624,16 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
     Random random(options.seed);
     SearchStatistics statistics;
 
+    // Population members hold whole expressions; variation and constant optimization act on the
+    // learned part only (the whole tree without a template, the placeholder subtree with one).
+    const ExpressionTemplate* tmpl = options.expression_template ? &*options.expression_template : nullptr;
+    const std::size_t placeholder = tmpl ? tmpl->placeholder_index() : 0;
+    const auto compose = [&](Expression learned) { return tmpl ? tmpl->compose(learned) : learned; };
+    const auto learned_part = [&](const Expression& full) -> const Expression& {
+        return tmpl ? full.subtree(placeholder) : full;
+    };
+    const std::size_t learned_max_size = subtree_constraints(options).max_size;
+
     // Undefined arithmetic (division by zero, overflow, NaN) gives +inf instead of an error,
     // so such candidates lose every tournament and never enter the hall of fame.
     const auto train_loss = [&](const Expression& expression) {
@@ -520,8 +645,14 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
             return infinity;
         }
     };
-    const std::function<double(const Expression&)> objective = [&](const Expression& expression) {
-        return variation.admissible(expression) ? train_loss(expression) : infinity;
+    const std::function<double(const Expression&)> objective = [&](const Expression& learned) {
+        return variation.admissible(learned) ? train_loss(compose(learned)) : infinity;
+    };
+    // Optimizes the constants of the learned part; the template's own constants stay fixed.
+    const auto optimize = [&](const Expression& full) {
+        auto optimized = optimize_constants(learned_part(full), objective, options.optimization);
+        optimized.expression = compose(std::move(optimized.expression));
+        return optimized;
     };
     const auto evaluated = [&](Expression expression) {
         const double value = train_loss(expression);
@@ -546,9 +677,9 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
 
     std::vector<Candidate> population;
     population.reserve(options.population_size);
-    const std::size_t initial_max = std::min(options.initial_max_size, options.constraints.max_size);
+    const std::size_t initial_max = std::min(options.initial_max_size, learned_max_size);
     for (std::size_t i = 0; i < options.population_size; ++i) {
-        population.push_back(evaluated(variation.random_tree(random, uniform_size(random, 1, initial_max))));
+        population.push_back(evaluated(compose(variation.random_tree(random, uniform_size(random, 1, initial_max)))));
         record(population.back());
     }
 
@@ -607,19 +738,20 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
             Variation::Offspring offspring;
             if (chance(random, options.crossover_probability)) {
                 second_parent = &tournament(second_draw);
-                offspring = variation.crossover(parent.expression, second_parent->expression, random);
+                offspring = variation.crossover(learned_part(parent.expression),
+                                                learned_part(second_parent->expression), random);
             } else {
-                offspring = variation.mutate(parent.expression, random);
+                offspring = variation.mutate(learned_part(parent.expression), random);
             }
             statistics.inadmissible_proposals += offspring.inadmissible;
-            Candidate child = offspring.expression ? evaluated(std::move(*offspring.expression)) : parent;
+            Candidate child = offspring.expression ? evaluated(compose(std::move(*offspring.expression))) : parent;
             if (!offspring.expression) ++statistics.rejected_offspring;
             bool optimized_child = false;
             std::optional<Candidate> proposal;  // pre-optimization child, kept only for observers
-            if (chance(random, options.optimize_probability) && !child.expression.constants().empty()) {
+            if (chance(random, options.optimize_probability) && !learned_part(child.expression).constants().empty()) {
                 optimized_child = true;
                 if (observer.on_offspring) proposal = child;
-                auto optimized = optimize_constants(child.expression, objective, options.optimization);
+                auto optimized = optimize(child.expression);
                 if (optimized.loss < child.train_loss) child = {std::move(optimized.expression), optimized.loss, std::nullopt};
             }
             const bool hall_updated = record(child);
@@ -647,7 +779,7 @@ SearchResult run_search(const Dataset& train, const Dataset* validation, const S
         // a refinement no longer improves the loss; a replaced entry is refined again.
         for (auto& [complexity, entry] : hall) {
             if (entry.second) continue;
-            auto optimized = optimize_constants(entry.first.expression, objective, options.optimization);
+            auto optimized = optimize(entry.first.expression);
             const bool improved = optimized.loss < entry.first.train_loss;
             if (improved) {
                 entry.first = {std::move(optimized.expression), optimized.loss, std::nullopt};
