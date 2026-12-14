@@ -28,6 +28,7 @@ OUT = ROOT / "report" / "figures"
 VERSIONS = {"v1": RESULTS / "v1", "v2": RESULTS / "v2", "v3": RESULTS / "v3"}
 if (RESULTS / "extended" / "runs.csv").exists():  # iteration 4: the current results
     VERSIONS["v4"] = RESULTS
+LATEST = list(VERSIONS)[-1]
 
 # Colours checked for colour-vision deficiencies: older C++ version, current C++, PySR.
 OLD, CPP, PYSR = "#84B9F3", "#1B64BE", "#F47230"
@@ -151,15 +152,15 @@ def figure_laws(version):
 
 
 def figure_time_per_law():
-    runs = read_runs(VERSIONS["v3"] / "extended" / "runs.csv")
+    runs = read_runs(VERSIONS[LATEST] / "extended" / "runs.csv")
     fig, ax = figure()
-    paired_bars(ax, median_time_per_law(runs, "cpp"), median_time_per_law(runs, "pysr"), "C++ v3")
+    paired_bars(ax, median_time_per_law(runs, "cpp"), median_time_per_law(runs, "pysr"), f"C++ {LATEST}")
     ax.set_xscale("log")
     ax.set_xlim(0.1, 30)
     ax.set_xticks([0.1, 1, 10], ["0,1 s", "1 s", "10 s"])
     ax.set_xlabel("mediana czasu do celu (krócej = lepiej)")
     legend_on_top(ax, 2)
-    save(fig, "time_per_law_v3")
+    save(fig, f"time_per_law_{LATEST}")
 
 
 def figure_iterations():
@@ -170,11 +171,11 @@ def figure_iterations():
     ax.grid(axis="y", color=GRID, linewidth=0.6)
     ax.set_axisbelow(True)
     labels = [f"C++ {v}" for v in VERSIONS]
-    bars = ax.bar(labels, cpp, width=0.5, color=[OLD, OLD, CPP], label="C++")
+    bars = ax.bar(labels, cpp, width=0.5, color=[OLD] * (len(labels) - 1) + [CPP], label="C++")
     ax.bar_label(bars, padding=2, color=TEXT, fontsize=7.5)
     ax.axhspan(min(pysr), max(pysr), color=PYSR, alpha=0.18, linewidth=0)
     ax.axhline(sum(pysr) / len(pysr), color=PYSR, linewidth=1.4, linestyle="--")
-    ax.text(0.5, max(pysr) + 1.2, f"PySR: {min(pysr)}–{max(pysr)} (trzy pomiary)", color=TEXT, fontsize=7,
+    ax.text(0.5, max(pysr) + 1.2, f"PySR: {min(pysr)}–{max(pysr)} ({len(pysr)} pomiary)", color=TEXT, fontsize=7,
             ha="center")
     ax.set_ylim(90, 135)
     ax.set_ylabel("odtworzone trudniejsze prawa (z 135)")
@@ -218,10 +219,10 @@ def read_ecdf(path):
 
 
 def figure_ecdf():
-    curves = read_ecdf(VERSIONS["v3"] / "extended" / "ecdf.csv")
+    curves = read_ecdf(VERSIONS[LATEST] / "extended" / "ecdf.csv")
     fig, ax = figure()
     ax.grid(axis="both", color=GRID, linewidth=0.6)
-    for system, colour, label in [("cpp", CPP, "C++ v3"), ("pysr", PYSR, "PySR")]:
+    for system, colour, label in [("cpp", CPP, f"C++ {LATEST}"), ("pysr", PYSR, "PySR")]:
         points = curves[system]
         xs = [0.005] + [t for t, _ in points] + [60]
         ys = [0] + [f for _, f in points] + [points[-1][1]]
@@ -235,7 +236,7 @@ def figure_ecdf():
     ax.set_xlabel("czas od startu wyszukiwania")
     ax.set_ylabel("rozwiązane zadania [%]")
     legend_on_top(ax, 2)
-    save(fig, "ecdf_v3")
+    save(fig, f"ecdf_{LATEST}")
 
 
 def read_micro(path):
@@ -251,17 +252,20 @@ def figure_microbenchmark():
         ("C++ v2/v3", CPP, read_micro(VERSIONS["v2"] / "benchmark" / "microbenchmark_cpp.csv")),
         ("PySR (Julia)", PYSR, read_micro(VERSIONS["v2"] / "benchmark" / "microbenchmark_pysr.csv")),
     ]
+    if "v4" in VERSIONS:
+        series[1] = ("C++ v2/v3", "#519CED", series[1][2])
+        series.insert(2, ("C++ v4", CPP, read_micro(VERSIONS["v4"] / "benchmark" / "microbenchmark_cpp.csv")))
     fig, ax = figure()
     positions = list(range(len(problems)))[::-1]
-    height = 0.25
+    height = 0.8 / len(series) - 0.02
     for k, (label, colour, values) in enumerate(series):
-        offset = (1 - k) * (height + 0.03)
+        offset = ((len(series) - 1) / 2 - k) * (height + 0.02)
         bars = ax.barh([p + offset for p in positions], [values[p] for p in problems], height, color=colour, label=label)
         ax.bar_label(bars, labels=[comma(round(values[p], 1)) for p in problems], padding=2, fontsize=6.5, color=MUTED)
     ax.set_yticks(positions, [names[p] for p in problems])
     ax.set_xlim(0, 40)
     ax.set_xlabel("ns na wiersz danych (krócej = szybciej)")
-    legend_on_top(ax, 3)
+    legend_on_top(ax, len(series) if len(series) <= 3 else 2)
     save(fig, "microbenchmark")
 
 
@@ -282,14 +286,40 @@ def figure_islands():
     save(fig, "islands_dev")
 
 
+
+def figure_throughput():
+    """Loss evaluations per second per law (best of the interleaved rounds), v3 against v4."""
+    rates = {}
+    with (RESULTS / "profile" / "throughput.csv").open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            key = (row["label"], row["law"])
+            rates[key] = max(rates.get(key, 0), int(row["evaluations"]) / float(row["search_s"]) / 1000)
+    series = [("v3", OLD, "C++ v3"), ("v4-scalar", "#519CED", "v4 bez libmvec"), ("v4", CPP, "C++ v4")]
+    fig, ax = figure()
+    positions = list(range(len(LAWS)))[::-1]
+    height = 0.27
+    for k, (label, colour, name) in enumerate(series):
+        offset = (1 - k) * (height + 0.02)
+        values = [rates[(label, law)] for law in LAWS]
+        bars = ax.barh([p + offset for p in positions], values, height, color=colour, label=name)
+        if label == "v4":
+            speedups = [f"×{rates[('v4', law)] / rates[('v3', law)]:.1f}".replace(".", ",") for law in LAWS]
+            ax.bar_label(bars, labels=speedups, padding=2, fontsize=6.5, color=TEXT)
+    ax.set_yticks(positions, [LAW_NAMES[law] for law in LAWS])
+    ax.set_xlim(0, 700)
+    ax.set_xticks([0, 200, 400, 600])
+    ax.set_xlabel("tys. ocen straty na sekundę (więcej = szybciej)")
+    legend_on_top(ax, 3)
+    save(fig, "throughput_v4")
+
 # ---------------------------------------------------------------- flame graphs
 
 # Frame categories of the profile: the three bottlenecks found in v3 and the arithmetic itself.
 FLAME_CATEGORIES = [
     ("arithmetic loops (+ − × /)", "#1B64BE", "white"),
-    ("inf/NaN check after each node", "#F47230", TEXT),
-    ("tree copy for each constant trial", "#00B894", TEXT),
-    ("math functions (cos, exp, sin, …)", "#F2A600", TEXT),
+    ("inf/NaN check per node", "#F47230", TEXT),
+    ("tree copy per constant trial", "#00B894", TEXT),
+    ("math (cos, exp, sin, …)", "#F2A600", TEXT),
 ]
 FLAME_OTHER = ("#E3E3E3", TEXT)
 # Frames kept in the drawing (perf names -> labels); the time of other frames goes to the parent.
@@ -297,11 +327,15 @@ FLAME_FRAMES = {
     "Search::run": "search (Search::run)",
     "Search::cycle": "evolution cycle: tournament, offspring",
     "optimize_constants": "constant optimization (BFGS)",
+    "optimize_constant_values": "constant optimization (BFGS)",
+    "loss_of": "loss (MSE)",
+    "map_unary": "unary loops",
     "HallOfFame::refine": "hall of fame refinement",
     "Search::train_loss": "train_loss",
     "Evaluator::predict": "Evaluator::predict",
     "Evaluator::run": "Evaluator::run",
     "require_finite": "require_finite: inf/NaN",
+    "nonfinite": "inf/NaN in the same loop",
     "Expression::with_constants": "with_constants: tree copy",
     "malloc/free": "malloc/free",
     "simplify": "simplify",
@@ -338,9 +372,9 @@ def flame_category(path):
     name = path[-1]
     if any(frame.startswith("with_constants") for frame in path):
         return 2
-    if "(libm" in name or "libmvec" in name:
+    if "(libm" in name or "libmvec" in name or name == "unary loops":
         return 3
-    if name == "require_finite: inf/NaN":
+    if "inf/NaN" in name:
         return 1
     if name == ARITHMETIC:
         return 0
@@ -384,22 +418,25 @@ def figure_flame(label, title):
     for name, child in sorted(tree["children"].items(), key=lambda item: -item[1]["count"]):
         collect(child, name, [name], y, 0)
         y += child["count"] / total
-    levels = max(depth for *_, depth in boxes) + 1
+    levels = max(depth for _, _, _, share, depth in boxes if share >= 0.01) + 1
 
-    fig, ax = plt.subplots(figsize=(7.0, 4.6), layout="constrained")
-    line = 0.026  # share of the height taken by one line of text
-    column_chars = int(15.5 * 7.0 / levels)
+    fig, ax = plt.subplots(figsize=(7.0, 3.55), layout="constrained")
+    line = 0.036  # share of the height taken by one line of text
+    column_chars = int(13.2 * 7.0 / levels)
     for name, path, y, share, depth in boxes:
         category = flame_category(path)
         colour, ink = (FLAME_CATEGORIES[category][1], FLAME_CATEGORIES[category][2]) if category is not None \
             else FLAME_OTHER
         ax.add_patch(plt.Rectangle((depth, 1 - y - share), 0.97, share, facecolor=colour, edgecolor="white",
                                    linewidth=0.8))
-        lines = max(int(share / line), 0)
+        if depth >= levels:
+            continue
+        lines = int(share / line + 0.2)
         if lines == 0:
             continue
         percent = f"{100 * share:.0f}%" if share >= 0.01 else f"{100 * share:.1f}%"
-        wrapped = textwrap.wrap(name, column_chars) or [name]
+        # Break long names after "::" rather than inside a word.
+        wrapped = [part.replace(":: ", "::") for part in textwrap.wrap(name.replace("::", ":: "), column_chars)] or [name]
         if lines >= len(wrapped) + 1:
             text = "\n".join(wrapped + [percent])
         elif lines >= len(wrapped):
@@ -410,20 +447,20 @@ def figure_flame(label, title):
             text = first if len(first) <= column_chars else name[: column_chars - 1] + "…"
             if lines > 1 and len(wrapped) > 1:
                 text = "\n".join(wrapped[: lines - 1] + [wrapped[lines - 1][: column_chars - 1] + "…"])
-        ax.text(depth + 0.04, 1 - y - share / 2, text, va="center", ha="left", fontsize=6.3, color=ink,
-                linespacing=1.15)
+        ax.text(depth + 0.04, 1 - y - share / 2, text, va="center", ha="left", fontsize=7.3, color=ink,
+                linespacing=1.1)
     ax.set_xlim(0, levels)
     ax.set_ylim(0, 1)
     ax.set_xticks([d + 0.485 for d in range(levels)], [f"level {d + 1}" for d in range(levels)])
     ax.set_yticks([])
-    ax.tick_params(axis="both", colors=MUTED, labelsize=6.5)
+    ax.tick_params(axis="both", colors=MUTED, labelsize=7)
     for side in ("left", "bottom"):
         ax.spines[side].set_visible(False)
     ax.set_xlabel(f"{title}: calls from left (caller) to right (callee); box height = share of CPU time "
-                  f"({total / 1000:.0f}k perf samples, 9 laws × 5 s)", fontsize=6.8)
+                  f"({total / 1000:.0f}k perf samples, 9 laws × 5 s)", fontsize=7)
     handles = [plt.Rectangle((0, 0), 1, 1, facecolor=c) for _, c, _ in FLAME_CATEGORIES]
-    ax.legend(handles, [n for n, _, _ in FLAME_CATEGORIES], loc="lower left", bbox_to_anchor=(0, 1.0), ncols=2,
-              handlelength=1, handleheight=0.8, borderaxespad=0.2, columnspacing=1.2)
+    ax.legend(handles, [n for n, _, _ in FLAME_CATEGORIES], loc="lower left", bbox_to_anchor=(0, 1.0), ncols=4,
+              handlelength=1, handleheight=0.8, borderaxespad=0.2, columnspacing=1.0, fontsize=7)
     save(fig, f"flame_{label}")
 
 
@@ -437,6 +474,8 @@ def main():
     figure_microbenchmark()
     figure_islands()
     figure_flame("v3", "v3")
+    figure_flame("v4", "v4")
+    figure_throughput()
 
 
 if __name__ == "__main__":

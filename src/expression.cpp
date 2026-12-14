@@ -355,6 +355,10 @@ double apply_binary(Op op, double a, double b) {
     }
 }
 
+// 1 for inf and NaN: |x| <= DBL_MAX is false exactly for them. As an int flag it is computed in
+// the same loop as the values (no second pass over the column), and GCC vectorizes that loop.
+inline int nonfinite(double x) { return !(std::abs(x) <= std::numeric_limits<double>::max()); }
+
 #ifdef SR_HAVE_LIBMVEC
 // glibc libmvec, AVX2 variants: four doubles per call, at most 4 ulp from the exact result
 // (scalar libm: below 1 ulp). Chosen at run time, so the program still runs without AVX2.
@@ -365,11 +369,23 @@ __m256d _ZGVdN4v_exp(__m256d);
 __m256d _ZGVdN4v_log(__m256d);
 }
 
+// Fills out and returns whether a result is inf or NaN, checked while the values are in registers.
 template <__m256d (*vector)(__m256d), double (*scalar)(double)>
-__attribute__((target("avx2"))) void map_avx2(const double* in, double* out, std::size_t n) {
+__attribute__((target("avx2"))) bool map_avx2(const double* in, double* out, std::size_t n) {
+    const __m256d sign = _mm256_set1_pd(-0.0), largest = _mm256_set1_pd(std::numeric_limits<double>::max());
+    __m256d finite_lanes = _mm256_castsi256_pd(_mm256_set1_epi64x(-1));
     std::size_t i = 0;
-    for (; i + 4 <= n; i += 4) _mm256_storeu_pd(out + i, vector(_mm256_loadu_pd(in + i)));
-    for (; i < n; ++i) out[i] = scalar(in[i]);
+    for (; i + 4 <= n; i += 4) {
+        const __m256d y = vector(_mm256_loadu_pd(in + i));
+        _mm256_storeu_pd(out + i, y);
+        finite_lanes = _mm256_and_pd(finite_lanes, _mm256_cmp_pd(_mm256_andnot_pd(sign, y), largest, _CMP_LE_OQ));
+    }
+    bool bad = _mm256_movemask_pd(finite_lanes) != 0xF;
+    for (; i < n; ++i) {
+        out[i] = scalar(in[i]);
+        bad |= nonfinite(out[i]);
+    }
+    return bad;
 }
 
 #endif
@@ -382,7 +398,8 @@ double scalar_exp(double x) { return std::exp(x); }
 double scalar_log(double x) { return std::log(x); }
 
 // One loop per built-in unary operator: the operator is chosen once per column, not per row.
-void map_unary(Op op, const double* in, double* out, std::size_t n) {
+// Returns whether a result is inf or NaN.
+bool map_unary(Op op, const double* in, double* out, std::size_t n) {
 #ifdef SR_HAVE_LIBMVEC
     if (vector_math) {
         switch (op) {
@@ -394,25 +411,26 @@ void map_unary(Op op, const double* in, double* out, std::size_t n) {
         }
     }
 #endif
+    const auto map = [&](auto&& function) {
+        int bad = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            out[i] = function(in[i]);
+            bad |= nonfinite(out[i]);
+        }
+        return bad != 0;
+    };
     switch (op) {
-    case Op::sine: for (std::size_t i = 0; i < n; ++i) out[i] = std::sin(in[i]); return;
-    case Op::cosine: for (std::size_t i = 0; i < n; ++i) out[i] = std::cos(in[i]); return;
-    case Op::exponential: for (std::size_t i = 0; i < n; ++i) out[i] = std::exp(in[i]); return;
-    case Op::logarithm: for (std::size_t i = 0; i < n; ++i) out[i] = std::log(in[i]); return;
-    case Op::root: for (std::size_t i = 0; i < n; ++i) out[i] = std::sqrt(in[i]); return;
-    case Op::square: for (std::size_t i = 0; i < n; ++i) out[i] = in[i] * in[i]; return;
+    case Op::sine: return map([](double x) { return std::sin(x); });
+    case Op::cosine: return map([](double x) { return std::cos(x); });
+    case Op::exponential: return map([](double x) { return std::exp(x); });
+    case Op::logarithm: return map([](double x) { return std::log(x); });
+    case Op::root: return map([](double x) { return std::sqrt(x); });
+    case Op::square: return map([](double x) { return x * x; });
     default: throw std::logic_error("Not a built-in unary operator");
     }
 }
 
-void require_finite(std::span<const double> values) {
-    // |x| <= DBL_MAX is false exactly for inf and NaN. Written with an int flag over a pointer,
-    // the loop is vectorized by GCC (the former bool/range-for form was not: see the v4 profile).
-    const double* data = values.data();
-    int bad = 0;
-    for (std::size_t i = 0; i < values.size(); ++i) bad |= !(std::abs(data[i]) <= std::numeric_limits<double>::max());
-    if (bad) throw std::domain_error("Expression or loss produced a nonfinite value");
-}
+void throw_nonfinite() { throw std::domain_error("Expression or loss produced a nonfinite value"); }
 
 } // namespace
 
@@ -543,12 +561,16 @@ std::span<const double> Evaluator::run(std::span<const double> constants) {
             const auto target = argument.buffer != SIZE_MAX ? argument.buffer : acquire();
             auto& out = buffers_[target];
             const double* in = argument.data;
+            bool bad = false;
             if (node.op == Op::custom_unary) {
-                for (std::size_t i = 0; i < rows_; ++i) out[i] = (*node.unary)(in[i]);
+                for (std::size_t i = 0; i < rows_; ++i) {
+                    out[i] = (*node.unary)(in[i]);
+                    bad |= nonfinite(out[i]) != 0;
+                }
             } else {
-                map_unary(node.op, in, out.data(), rows_);
+                bad = map_unary(node.op, in, out.data(), rows_);
             }
-            require_finite(out);
+            if (bad) throw_nonfinite();
             stack.push_back({out.data(), 0, target});
             continue;
         }
@@ -566,28 +588,42 @@ std::span<const double> Evaluator::run(std::span<const double> constants) {
         // Reuse a buffer owned by an operand; the other one (if owned) is released afterwards.
         std::size_t target = left.buffer != SIZE_MAX ? left.buffer : right.buffer != SIZE_MAX ? right.buffer : acquire();
         auto& out = buffers_[target];
+        // Computes the column and, in the same pass, whether any value is inf or NaN.
         const auto loop = [&](auto&& operation) {
+            double* result = out.data();
+            int bad = 0;
             if (left.data && right.data) {
-                for (std::size_t i = 0; i < rows_; ++i) out[i] = operation(left.data[i], right.data[i]);
+                for (std::size_t i = 0; i < rows_; ++i) {
+                    result[i] = operation(left.data[i], right.data[i]);
+                    bad |= nonfinite(result[i]);
+                }
             } else if (left.data) {
                 const double b = right.scalar;
-                for (std::size_t i = 0; i < rows_; ++i) out[i] = operation(left.data[i], b);
+                for (std::size_t i = 0; i < rows_; ++i) {
+                    result[i] = operation(left.data[i], b);
+                    bad |= nonfinite(result[i]);
+                }
             } else {
                 const double a = left.scalar;
-                for (std::size_t i = 0; i < rows_; ++i) out[i] = operation(a, right.data[i]);
+                for (std::size_t i = 0; i < rows_; ++i) {
+                    result[i] = operation(a, right.data[i]);
+                    bad |= nonfinite(result[i]);
+                }
             }
+            return bad != 0;
         };
+        bool bad = false;
         switch (node.op) {
-        case Op::add: loop([](double a, double b) { return a + b; }); break;
-        case Op::subtract: loop([](double a, double b) { return a - b; }); break;
-        case Op::multiply: loop([](double a, double b) { return a * b; }); break;
-        case Op::divide: loop([](double a, double b) { return a / b; }); break;
-        case Op::power: loop([](double a, double b) { return std::pow(a, b); }); break;
-        default: loop([&](double a, double b) { return (*node.binary)(a, b); }); break;
+        case Op::add: bad = loop([](double a, double b) { return a + b; }); break;
+        case Op::subtract: bad = loop([](double a, double b) { return a - b; }); break;
+        case Op::multiply: bad = loop([](double a, double b) { return a * b; }); break;
+        case Op::divide: bad = loop([](double a, double b) { return a / b; }); break;
+        case Op::power: bad = loop([](double a, double b) { return std::pow(a, b); }); break;
+        default: bad = loop([&](double a, double b) { return (*node.binary)(a, b); }); break;
         }
         if (left.buffer != SIZE_MAX && left.buffer != target) release(left);
         if (right.buffer != SIZE_MAX && right.buffer != target) release(right);
-        require_finite(out);
+        if (bad) throw_nonfinite();
         stack.push_back({out.data(), 0, target});
     }
     const Value top = stack.back();

@@ -140,14 +140,15 @@
 % ============================================================================ 2
 \begin{frame}{Co zrobiliśmy od ostatniej prezentacji}
   \begin{enumerate}
-    \setlength{\itemsep}{6pt}
-    \item \textbf{Szablon wyrażenia} --- znaną część wzoru ustalamy, algorytm szuka tylko brakującego kawałka
-    \item \textbf{Narzędzie porównawcze} --- C++ i PySR rozwiązują te same zadania i są oceniane tym samym kodem
-    \item \textbf{Pomiary} --- 3 proste i 9 trudniejszych praw fizycznych, bez szumu i z szumem
-    \item \textbf{Iteracja 1} --- pierwsze pomiary: na trudnych prawach PySR wyraźnie lepszy
-    \item \textbf{Iteracja 2} --- szybsze liczenie wzorów i lepsze dopasowanie stałych: remis z PySR
-    \item \textbf{Iteracja 3} --- model wysp, jak w PySR: C++ wyraźnie lepszy od PySR
-    \item \textbf{Porządki w kodzie}, raport końcowy i odtwarzalność wyników
+    \setlength{\itemsep}{3pt}
+    \item \textbf{Szablon wyrażenia} --- znaną część wzoru ustalamy, szukamy tylko brakującej
+    \item \textbf{Narzędzie porównawcze} --- te same zadania i ta sama ocena dla C++ i PySR
+    \item \textbf{Pomiary} --- 3 proste i 9 trudniejszych praw fizycznych, z szumem i bez
+    \item \textbf{Iteracja 1} --- pierwsze pomiary: PySR wyraźnie lepszy
+    \item \textbf{Iteracja 2} --- szybsze liczenie wzorów, BFGS: remis z PySR
+    \item \textbf{Iteracja 3} --- model wysp: C++ wyraźnie lepszy od PySR
+    \item \textbf{Iteracja 4} --- profilowanie (\texttt{perf}): 2,6--4 razy więcej ocen na sekundę
+    \item \textbf{Porządki w kodzie}, raport końcowy, odtwarzalność
   \end{enumerate}
 \end{frame}
 
@@ -588,6 +589,66 @@
     \end{column}
     \begin{column}{0.62\textwidth}
       \includegraphics[width=\linewidth]{figures/laws_v3.pdf}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================ I4-1
+\section{Iteracja 4}
+\begin{frame}{Iteracja 4: gdzie procesor traci czas? Profil v3}
+  \centering
+  \includegraphics[width=\linewidth,height=0.64\textheight,keepaspectratio]{figures/flame_v3.pdf}\par
+  \raggedright\footnotesize
+  \textbf{Jak czytać:} kolumna = poziom wywołań (lewa wywołuje prawą), wysokość = udział czasu procesora.
+  Wąskie gardła: \textcolor[HTML]{F47230}{\textbf{inf/NaN 19\%}}, \textcolor[HTML]{00A888}{\textbf{kopia drzewa 17\%}},
+  \textcolor[HTML]{D28E05}{\textbf{\texttt{cos}/\texttt{exp}/\texttt{sin} 11\%}}.
+\end{frame}
+
+% ============================================================================ I4-2
+\begin{frame}{Iteracja 4: trzy poprawki --- przed i po}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.45}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.30\textwidth}>{\raggedright\arraybackslash}p{0.30\textwidth}rl@{}}
+    \textbf{Wąskie gardło w v3} & \textbf{Poprawka w v4} & \multicolumn{2}{l}{\textbf{Czas jednej oceny}}\\
+    \hline
+    sprawdzanie inf/NaN: pętla \emph{niezwektoryzowana}, osobny przebieg & $|x| \le \mathrm{DBL\_MAX}$ wektorowo, w tej samej pętli co wynik & 1,40 $\to$ 0,32\,µs & \textbf{$-$77\%}\\
+    kopia drzewa przy każdej próbie stałych & drzewo kompilujemy raz, podmieniamy tylko stałe & 1,21 $\to$ 0,02\,µs & \textbf{$-$99\%}\\
+    \texttt{cos}, \texttt{exp}, \texttt{sin}: jedna liczba na wywołanie & glibc \emph{libmvec}: 4 liczby naraz (AVX2) & 0,91 $\to$ 0,28\,µs & \textbf{$-$70\%}\\
+    \hline
+    \textbf{cała ocena} (z resztą programu) & & 6,10 $\to$ 2,03\,µs & \textbf{$-$67\%}\\
+  \end{tabular}
+  \bigskip
+
+  {\scriptsize\color{textsec}
+  Czas = próbki \texttt{perf} podzielone przez liczbę ocen (9 praw $\times$ 5\,s). Udziały w profilu mylą: inf/NaN
+  spada tylko z 23\% do 16\%, bo reszta też przyspieszyła --- dlatego porównujemy czas.\\
+  Dwie pierwsze poprawki nie zmieniają wyników (bit w bit jak v3); libmvec różni się o najwyżej 4 ulp.\par}
+\end{frame}
+
+% ============================================================================ I4-3
+\begin{frame}{Iteracja 4: profil po zmianach}
+  \centering
+  \includegraphics[width=\linewidth,height=0.64\textheight,keepaspectratio]{figures/flame_v4.pdf}\par
+  \raggedright\footnotesize
+  Kopii drzewa \textbf{już nie ma}; sprawdzanie inf/NaN odbywa się \textbf{w tej samej pętli} co obliczenie (poziom 6).
+  Najwięcej czasu zajmuje teraz właściwa praca: arytmetyka i strata. {\color{textsec} Udziały, nie sekundy.}
+\end{frame}
+
+% ============================================================================ I4-4
+\begin{frame}{Iteracja 4: o ile szybciej}
+  \begin{columns}[c]
+    \begin{column}{0.50\textwidth}
+      \includegraphics[width=\linewidth]{figures/throughput_v4.pdf}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Ocen funkcji straty na sekundę}\par\smallskip
+      \begin{itemize}\footnotesize\setlength{\itemsep}{3pt}
+        \item v4 robi \textbf{2,6--4,0 razy} więcej ocen w tym samym czasie
+        \item bez libmvec: 1,5--2,8$\times$ (wyniki bit w bit jak w v3)
+        \item libmvec pomaga tam, gdzie są $\sin$, $\exp$, $\cos$: zasięg, Gauss, drgania ($\times$2--2,6)
+        \item samo połączenie sprawdzania z liczeniem: +8--17\%
+      \end{itemize}
+      {\scriptsize\color{textsec} Jeden rdzeń, 5\,s na prawo, pomiary naprzemiennie (laptop zwalnia, gdy się nagrzewa).\par}
     \end{column}
   \end{columns}
 \end{frame}
