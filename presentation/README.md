@@ -4,7 +4,7 @@
 |---|---|
 | `slides.tex` | Slajdy Beamer (17 slajdów, 16:9) |
 | `slides_agh.tex` | Slajdy Marty w motywie AGH (12 slajdów, 16:9), etapy 09.11–23.11 |
-| `slides_14_12.tex` | Slajdy w motywie AGH na 14.12 (14 slajdów): tylko etapy 30.11, 07.12, 14.12 — szablon, narzędzie pomiarowe, wyniki porównania z PySR z wykresami, pakiet końcowy |
+| `slides_14_12.tex` | Slajdy w motywie AGH na 14.12 (29 slajdów): etapy 30.11, 07.12, 14.12 — szablon, narzędzie pomiarowe, cztery iteracje porównania z PySR (w tym profilowanie), pakiet końcowy; tekst wystąpienia: `skrypt_14_12.md` |
 | `beamerthemeAGH.sty`, `beamercolorthemeAGH.sty`, `beamerthemeAGH.dtx` | Motyw Beamer AGH v2.0 (S. Polak, licencja LPPL 1.3c), wygenerowany z `.dtx` z repozytorium [polaksta/LaTeX](https://github.com/polaksta/LaTeX/tree/master/beamerthemeAGH) |
 | `pipeline.html` | Mapa całego procesu krok po kroku: pomiary → losowy start → pętla ewolucji → wybór wzoru; każda karta pokazuje prawdziwe dane z przebiegu |
 | `visualizer.html` | Wizualizacja przebiegu wyszukiwania; otwiera się bez internetu |

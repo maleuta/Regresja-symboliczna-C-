@@ -261,7 +261,7 @@ Próba (`artifacts/pysr-pilot/`) sprawdza tylko środowisko i eksport wyniku.
 którą czytają oba systemy: budżet, ziarno, operatory (`+ - * /`, dla oscylatora
 także `cos`), `maxsize` 20, `maxdepth` 8 i stratę docelową. Pozostałe parametry
 mają wartości domyślne każdego systemu (PySR: 31 populacji po 27 osobników,
-tryb `serial`, `deterministic=True`; C++ v3: 4 wyspy × 32 osobniki, v1/v2: jedna
+tryb `serial`, `deterministic=True`; C++ v3/v4: 4 wyspy × 32 osobniki, v1/v2: jedna
 populacja 64 osobników).
 
 - Każde uruchomienie wykorzystuje cały budżet 90 s; oba procesy są przypięte
@@ -280,22 +280,27 @@ populacja 64 osobników).
   czas do celu (mediana wśród uruchomień, które odtworzyły zależność).
 - Nieudane uruchomienia są zapisywane ze statusem i komunikatem, nie pomijane.
 
-### Wyniki (13.12.2026): trzy iteracje
+### Wyniki (13–14.12.2026): cztery iteracje
 
-| | v1 | v2 | v3 (wersja bieżąca) |
-|---|---|---|---|
-| Zestaw podstawowy (3 prawa, 18 zadań): C++ / PySR | 18 / 18 | 18 / 18 | 18 / 18 |
-| Zestaw rozszerzony (9 praw, 135 zadań): C++ | 101 | 113 | **126** |
-| Zestaw rozszerzony: PySR | 122 | 121 | 123 |
-| Pojedynki C++ : PySR (test znaków *p*) | 37 : 92 (1e-6) | 67 : 58 (0,47) | **92 : 36 (8e-7)** |
+| | v1 | v2 | v3 | v4 (wersja bieżąca) |
+|---|---|---|---|---|
+| Zestaw podstawowy (3 prawa, 18 zadań): C++ / PySR | 18 / 18 | 18 / 18 | 18 / 18 | 18 / 18 |
+| Zestaw rozszerzony (9 praw, 135 zadań): C++ | 101 | 113 | 126 | **130** |
+| Zestaw rozszerzony: PySR | 122 | 121 | 123 | 125 |
+| Pojedynki C++ : PySR (test znaków *p*) | 37 : 92 (1e-6) | 67 : 58 (0,47) | 92 : 36 (8e-7) | **119 : 14 (6e-22)** |
+| Mediana czasu do celu C++ / PySR [s] | 4,29 / 2,14 | 2,56 / 1,71 | 1,83 / 1,91 | **0,63** / 1,82 |
 
 - **v1:** jedna populacja i przeszukiwanie współrzędnych.
 - **v2:** obliczanie kolumnami, upraszczanie, adaptacyjna kara złożoności i BFGS.
 - **v3:** model wysp (4 × 32).
+- **v4:** poprawki wskazane przez profil `perf` (sprawdzanie inf/NaN w tej samej pętli co
+  obliczenie, kompilacja drzewa raz na optymalizację stałych, wektorowe `sin`/`cos`/`exp`/`log`
+  z glibc libmvec): jedna ocena funkcji straty 6,1 → 2,0 µs, 2,6–4,0 razy więcej ocen na
+  sekundę. Algorytm wyszukiwania bez zmian.
 
-Ustawienia dobierano na osobnych danych deweloperskich. Wyniki: `results/v1`, `results/v2`
-oraz `results/benchmark` i `results/extended` (v3). Opis i dyskusja: raport i slajdy
-`presentation/slides_14_12.tex`.
+Ustawienia dobierano na osobnych danych deweloperskich. Wyniki: `results/v1`, `results/v2`,
+`results/v3` oraz `results/benchmark` i `results/extended` (v4); profile: `results/profile`.
+Opis i dyskusja: raport i slajdy `presentation/slides_14_12.tex`.
 
 Czasy porównujemy tylko w obrębie jednej serii, bo laptop zwalnia przy długim pełnym
 obciążeniu.
@@ -311,6 +316,23 @@ UV_CACHE_DIR=.cache/uv uv venv --python 3.12 .venv-plots
 UV_CACHE_DIR=.cache/uv uv pip sync --python .venv-plots/bin/python scripts/plots/requirements.lock
 .venv-plots/bin/python scripts/plots/make_figures.py
 ```
+
+### Profilowanie (iteracja 4)
+
+Profil procesora zbiera `perf` (stos wywołań, ok. 1000 próbek/s) dla 9 praw zestawu
+rozszerzonego po 5 s na jednym rdzeniu; wynik w postaci stosów (`results/profile/*.folded`)
+rysuje `make_figures.py` jako obrócony flame graph. Liczbę ocen funkcji straty na sekundę
+dla kilku wersji programu (naprzemiennie) mierzy `throughput.sh`.
+
+```sh
+sudo sysctl kernel.perf_event_paranoid=2   # Ubuntu domyślnie 4; do restartu
+scripts/profile/profile.sh v4               # build-profile/, results/profile/v4.folded
+scripts/profile/throughput.sh results/profile/throughput.csv 2 v4=build-release/sr_benchmark \
+    v4-scalar=build-release/sr_benchmark,vector_math=0
+```
+
+`--set vector_math=0` wyłącza libmvec (skalarne libm, wyniki identyczne z obliczaniem
+wiersz po wierszu).
 
 ### Odtworzenie wyników
 

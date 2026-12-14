@@ -1,8 +1,9 @@
 # Skrypt wystąpienia 14.12.2026 (`slides_14_12.tex`)
 
-Około 15 minut. Każdy punkt to coś, co warto powiedzieć przy danym slajdzie. Nie trzeba czytać
-słowo w słowo. Liczby pochodzą z `results/` (v1: `results/v1`, v2: `results/v2`,
-v3: `results/benchmark` i `results/extended`).
+Około 30 minut (bez pytań). Każdy punkt to coś, co warto powiedzieć przy danym slajdzie. Nie trzeba czytać
+słowo w słowo. Numery rozdziałów to numery slajdów. Liczby pochodzą z `results/` (v1:
+`results/v1`, v2: `results/v2`, v3: `results/v3`, v4: `results/benchmark` i `results/extended`;
+profile i pomiar ocen na sekundę: `results/profile`).
 
 ---
 
@@ -15,7 +16,8 @@ v3: `results/benchmark` i `results/extended`).
 
 - Przejść krótko przez listę. To jednocześnie plan prezentacji.
 - „Najpierw jedna nowa funkcja, czyli szablon wyrażenia. Potem to, jak porównujemy się z PySR.
-  Na końcu trzy rundy pomiarów i poprawek.”
+  Potem trzy rundy pomiarów i poprawek algorytmu, a na końcu czwarta: profilowanie i szybsze
+  liczenie.”
 
 ## 3. Szablon wyrażenia: po co? (1 min 30 s)
 
@@ -207,10 +209,12 @@ v3: `results/benchmark` i `results/extended`).
 
 ## 12. O ile szybciej liczymy wzory (40 s)
 
-- Wykres: czas policzenia jednego wiersza dla trzech wzorów, v1, v2 i PySR.
+- Wykres: czas policzenia jednego wiersza dla trzech wzorów: v1, v2/v3, v4 i PySR.
 - v2 jest 2–7 razy szybsze niż v1. Dla `+ − × /` jest szybsze niż Julia w PySR. Przy `cos` jest
-  prawie równo, bo czas zabiera sam cosinus.
+  wolniejsze (15,2 wobec 11,2 ns), bo czas zabiera sam cosinus.
 - W samym wyszukiwaniu daje to 4–7 razy więcej sprawdzonych wzorów na sekundę.
+- Ciemnoniebieski słupek to już iteracja 4, o której powiem później: oscylator z `cos` spada
+  z 15,2 do 3,2 ns i teraz jesteśmy szybsi od Julii przy wszystkich trzech wzorach.
 
 ## 13. Jak dobieraliśmy ustawienia (1 min)
 
@@ -259,32 +263,107 @@ v3: `results/benchmark` i `results/extended`).
 - **Proste prawa:** oba systemy 18/18, w pojedynkach 13:4 dla C++. Przy 18 pojedynkach to granica
   istotności, więc mówimy po prostu „oba bezbłędne”.
 
-## 18. Trzy iteracje i PySR (1 min)
+## 18. Iteracja 4: gdzie procesor traci czas? Profil v3 (1 min 30 s)
+
+- „Po trzeciej iteracji wygrywaliśmy, ale chcieliśmy wiedzieć, czy program liczy szybko, a nie tylko
+  sprytnie. Zamiast zgadywać, zmierzyliśmy profilerem.”
+- **Jak zmierzyliśmy:** `perf record` zapisuje ok. 1000 razy na sekundę, w której funkcji jest
+  procesor i kto ją wywołał (stos wywołań). 9 praw po 5 sekund, razem 45 tysięcy próbek.
+- **Jak czytać wykres (flame graph, obrócony):**
+  - Każda kolumna to jeden poziom wywołań. Lewa kolumna wywołuje prawą.
+  - Wysokość bloku to udział w czasie procesora. Duży blok oznacza dużo czasu.
+  - Szare bloki to „zwykły” kod, kolorowe to to, co nas interesuje.
+- **Co widać:** 74% czasu zajmuje dopasowanie stałych (BFGS ocenia jeden wzór do 200 razy). W nim
+  są trzy wąskie gardła:
+  - **pomarańczowe, 19%:** sprawdzanie, czy wynik nie jest nieskończonością albo NaN;
+  - **zielone, 17%:** kopiowanie całego drzewa przy każdej próbie nowych stałych;
+  - **żółte, 11%:** funkcje `cos`, `exp`, `sin`.
+- „Bez profilu nie zgadlibyśmy, że zwykłe sprawdzanie inf/NaN kosztuje więcej niż sama arytmetyka.”
+
+## 19. Iteracja 4: trzy poprawki, przed i po (1 min 30 s)
+
+- **Sprawdzanie inf/NaN.** Kompilator ma raport, które pętle zamienił na instrukcje wektorowe
+  (`-fopt-info-vec`). Ta pętla w nim nie była: przez sposób zapisu liczyła liczby pojedynczo. Do
+  tego był to osobny przebieg po całej kolumnie po każdym węźle.
+  - Poprawka: warunek `|x| ≤ DBL_MAX` (fałszywy tylko dla inf i NaN) liczymy w **tej samej pętli**,
+    która liczy wynik, jako flagę `bad |= …`. Kompilator liczy go wektorowo, a kolumnę czytamy raz.
+  - Czas na jedną ocenę: 1,40 → 0,32 µs, czyli −77%.
+- **Kopia drzewa.** Każda próba nowych stałych budowała nowe drzewo: przydział pamięci, kopie
+  napisów, ponowna kompilacja.
+  - Poprawka: drzewo kompilujemy raz, a potem podmieniamy tylko liczby. Kolejność stałych w
+    skompilowanym programie jest taka sama jak w drzewie.
+  - 1,21 → 0,02 µs, czyli prawie zero.
+- **Funkcje matematyczne.** Zwykły `cos` z biblioteki liczy jedną liczbę na wywołanie. Biblioteka
+  glibc ma też wersję wektorową, **libmvec**, która liczy cztery liczby naraz (AVX2).
+  - 0,91 → 0,28 µs, czyli −70%.
+- **Razem:** jedna ocena trwa 2,03 µs zamiast 6,10 µs, czyli 3 razy krócej.
+- **Ważne, dlaczego porównujemy czas, a nie procenty:** udział inf/NaN na wykresie spadł tylko
+  z 23% do 16%, bo reszta programu też przyspieszyła. W sekundach jest ponad 4 razy szybciej.
+- **Poprawność:** dwie pierwsze zmiany nie zmieniają wyników ani o bit; sprawdziliśmy to na
+  wszystkich plikach wyjściowych. libmvec różni się od zwykłego `cos` najwyżej o 4 ostatnie bity
+  (ok. 10⁻¹⁵ względnie), co sprawdzają testy.
+
+## 20. Iteracja 4: profil po zmianach (40 s)
+
+- Ten sam rodzaj wykresu po zmianach.
+- Zielonego, czyli kopii drzewa, już nie ma.
+- Pomarańczowe sprawdzanie jest teraz w ostatniej kolumnie, wewnątrz pętli obliczeń, a nie obok
+  niej jako osobny krok.
+- Największą część czasu zajmuje teraz właściwa praca: arytmetyka i liczenie straty. To znak, że
+  prosty narzut usunęliśmy.
+
+## 21. Iteracja 4: o ile szybciej (1 min)
+
+- Liczba ocen wzoru na sekundę dla każdego prawa, na jednym rdzeniu. Mierzyliśmy naprzemiennie
+  stary i nowy program, bo laptop zwalnia, gdy się nagrzewa.
+- v4 robi **2,6–4 razy** więcej ocen w tym samym czasie niż v3.
+- Środkowy słupek to v4 bez libmvec: 1,5–2,8 razy szybciej, z wynikami identycznymi jak w v3.
+- libmvec pomaga tam, gdzie są `sin`, `exp`, `cos`: zasięg rzutu, rozkład Gaussa, drgania tłumione.
+- Samo połączenie sprawdzania z obliczaniem dało jeszcze 8–17%.
+
+## 22. Iteracja 4: wyniki (1 min)
+
+- Po tych zmianach powtórzyliśmy **cały pomiar**: oba zestawy, PySR też uruchomiony od nowa.
+- **Trudniejsze prawa:** C++ odtworzył **130 ze 135** (w v3 126). PySR w tym samym pomiarze 125.
+- **Pojedynki 119 do 14 dla C++** (w v3 92:36), p = 6·10⁻²². Przy każdym poziomie szumu:
+  41:4, 40:4, 38:6.
+- Mediana czasu do celu: **0,63 s** zamiast 1,83 s w v3. PySR w tej samej serii 1,82 s.
+- Algorytm się nie zmienił, tylko szybkość liczenia. W tym samym czasie sprawdzamy 3 razy więcej
+  wzorów, więc częściej trafiamy: drgania tłumione z 12 na 15, rezonans z 12 na 13.
+- Jedyny mały spadek: masa relatywistyczna 12 zamiast 13. Przy 10% szumie znajdujemy wzór bardzo
+  bliski, ale nie dość dokładny. To w granicach rozrzutu.
+- **Proste prawa:** oba systemy znowu 18/18, w pojedynkach 18:0 dla C++.
+
+## 23. Cztery iteracje i PySR (1 min)
 
 - To jest podsumowanie całej pracy na jednym slajdzie.
-- **Lewy wykres:** ile trudniejszych praw odtworzyliśmy: 101, potem 113, potem 126. Przerywana
-  linia to PySR. Mierzyliśmy go w każdej rundzie i za każdym razem wychodziło 121–123, czyli PySR
+- **Lewy wykres:** ile trudniejszych praw odtworzyliśmy: 101, potem 113, 126 i 130. Przerywana
+  linia to PySR. Mierzyliśmy go w każdej rundzie i za każdym razem wychodziło 121–125, czyli PySR
   jest stabilny, a zmieniał się tylko nasz program.
 - **Prawy wykres:** pojedynki z PySR.
   - v1: przegrywaliśmy 37 do 92.
   - v2: remis, 67 do 58, różnica nieistotna.
   - v3: wygrywamy 92 do 36.
-- Od wyraźnej przegranej do wyraźnej wygranej w trzech krokach, z których każdy wynikał z diagnozy.
+  - v4: wygrywamy 119 do 14.
+- Od wyraźnej przegranej do wyraźnej wygranej w czterech krokach. Pierwsze trzy wynikały
+  z analizy nieudanych uruchomień, czwarty z profilu.
 
-## 19. Gdzie który system jest szybszy (1 min)
+## 24. Gdzie który system jest szybszy (1 min)
 
-- Wykres: mediana czasu do celu dla każdego prawa. Oś jest logarytmiczna, więc każda kreska to
-  10 razy więcej. Krótszy słupek oznacza szybszy system.
-- C++ jest szybszy przy 7 z 9 praw, często kilka razy:
-  - gaz: 0,2 s wobec 1,3 s;
-  - prawo Coulomba: 0,3 s wobec 1,1 s;
-  - zasięg: 3,8 s wobec 10,6 s.
-- PySR jest szybszy przy rozkładzie Gaussa (niewielka różnica) i przy rezonansie.
-- Gdzie PySR nadal jest lepszy w odtwarzaniu: drgania tłumione (14 wobec 12) i rezonans
-  (13 wobec 12). Tam są najbardziej splątane stałe. Uczciwie to pokazujemy.
+- Wykres: mediana czasu do celu dla każdego prawa w v4. Oś jest logarytmiczna, więc każda kreska
+  to 10 razy więcej. Krótszy słupek oznacza szybszy system.
+- C++ jest szybszy przy **wszystkich 9 prawach** (w v3 przy 7), zwykle 3–7 razy:
+  - gaz: 0,08 s wobec 1,1 s, czyli 15 razy;
+  - prawo Coulomba: 0,14 s wobec 0,96 s;
+  - zasięg: 1,5 s wobec 9,4 s;
+  - drgania tłumione: 3,6 s wobec 17 s.
+- W v3 PySR był szybszy przy rozkładzie Gaussa i rezonansie. To właśnie prawa z `exp` i `cos`,
+  więc libmvec pomógł tu najbardziej: Gauss 1,2 → 0,32 s, rezonans 10,2 → 2,7 s.
+- W odtwarzaniu C++ jest teraz równy albo lepszy przy każdym prawie: lepszy przy energii, zasięgu,
+  masie relatywistycznej i drganiach tłumionych.
 - Czas liczymy tylko z zadań, w których prawo zostało odtworzone.
 
-## 20. Ile zadań rozwiązanych po t sekundach (1 min)
+## 25. Ile zadań rozwiązanych po t sekundach (1 min)
 
 - **Jak czytać:** na osi poziomej jest czas od startu (logarytmicznie), na pionowej odsetek ze
   135 zadań, które system już rozwiązał. Im wyżej i bardziej w lewo krzywa, tym lepiej.
@@ -292,11 +371,12 @@ v3: `results/benchmark` i `results/extended`).
 - **PySR (pomarańczowa)** pierwsze zadanie rozwiązuje dopiero po ok. 0,5 s. To stały koszt
   uruchomienia wyszukiwania w Julii przy każdym wywołaniu, a do tego dochodzi jednorazowe 30 s
   kompilacji przy starcie Pythona.
-- Krzywa C++ jest przez cały czas nad krzywą PySR. Po 60 s: C++ 93%, PySR 91%.
+- Połowę zadań C++ rozwiązuje w 0,7 s, PySR w 2,3 s. 90% zadań: C++ w 14 s, PySR w 33 s.
+  Po 60 s: C++ 96%, PySR 93%.
 - Uwaga: czasy porównujemy tylko w ramach jednej serii, bo w niej oba systemy działały
   jednocześnie, w tych samych warunkach.
 
-## 21. Porządki w kodzie (1 min)
+## 26. Porządki w kodzie (1 min)
 
 - **Przed:** cała logika siedziała w funkcjach `main` programów, wyszukiwanie było jedną funkcją
   na 300 linii, a operatory były napisami rozsianymi po kodzie.
@@ -309,30 +389,40 @@ v3: `results/benchmark` i `results/extended`).
 - **Ważne:** porządki niczego nie zmieniły w wynikach. 58 plików wyjściowych jest identycznych
   bajt w bajt z wersją sprzed zmian.
 
-## 22. Pakiet końcowy (40 s)
+## 27. Pakiet końcowy (40 s)
 
-- Raport w LaTeX zawiera literaturę, metodę, wyniki trzech iteracji, dyskusję i wnioski.
-  Tabele są generowane automatycznie z wyników.
+- Raport w LaTeX zawiera literaturę, metodę, wyniki czterech iteracji, profilowanie, dyskusję
+  i wnioski. Tabele są generowane automatycznie z wyników.
 - Testy przechodzą w trzech konfiguracjach, w tym z sanitizerami pamięci.
 - Wszystkie pomiary można odtworzyć jednym skryptem. Zapisujemy commit, procesor, kompilator
-  i sumy kontrolne danych.
+  i sumy kontrolne danych. Profil i pomiar ocen na sekundę też mają swoje skrypty
+  (`scripts/profile/`).
 
-## 23. Wnioski (1 min)
+## 28. Wnioski (1 min)
 
 - **Co osiągnęliśmy:** wszystkie funkcje z planu, w tym szablon wyrażenia.
   - Na prostych prawach oba systemy są bezbłędne.
-  - Na trudniejszych przeszliśmy od przegranej 37:92, przez remis, do wygranej 92:36.
-  - Odtworzone prawa: 101 → 113 → 126 na 135, a PySR ma 123.
+  - Na trudniejszych przeszliśmy od przegranej 37:92, przez remis i 92:36, do wygranej 119:14.
+  - Odtworzone prawa: 101 → 113 → 126 → 130 na 135, a PySR ma 121–125.
+  - Ocena wzoru jest 3 razy szybsza dzięki profilowaniu.
 - **Czego się nauczyliśmy:**
   - Najpierw mierzyć, potem poprawiać. Każda zmiana wynikała z konkretnej diagnozy.
   - Ustawienia dobierać na osobnych danych, żeby nie oszukiwać samych siebie.
-  - Najwięcej dały wyspy i szybkie liczenie wzorów.
+  - Wyspy dały najwięcej odtworzonych praw, a profilowanie najwięcej szybkości.
+  - Dwa z trzech wąskich gardeł nie były w samym liczeniu, tylko obok niego: osobne sprawdzanie
+    inf/NaN i kopiowanie drzewa. Bez profilu szukalibyśmy w arytmetyce, która zajmowała 12%.
 - **Ograniczenia:**
   - Dane są syntetyczne i liczone na jednej maszynie.
   - Laptop przy długim, pełnym obciążeniu zwalnia z powodu temperatury. Dlatego czasy porównujemy
     tylko w ramach jednej serii, w której oba systemy działały razem.
+  - libmvec działa tylko na procesorach x86-64 z AVX2. Na innych program używa zwykłych funkcji
+    i jest 1,5–2,8 razy szybszy od v3 zamiast 2,6–4.
   - PySR działał w swoich domyślnych ustawieniach (31 wysp). Na innych ustawieniach wynik mógłby
     być inny.
+
+## 29. Dziękuję, pytania
+
+- „Dziękuję za uwagę. Chętnie odpowiemy na pytania.”
 
 ## Możliwe pytania
 
@@ -344,4 +434,13 @@ v3: `results/benchmark` i `results/extended`).
 - **Dlaczego wyspy nie były w planie?** Plan zakładał jedną populację. Wyspy dodaliśmy jako
   rozszerzenie, gdy pomiary pokazały, że to główna przyczyna niestabilności.
 - **Skąd pewność, że nie dopasowaliśmy ustawień do testu?** Wszystkie ustawienia dobieraliśmy na
-  osobnych danych i innych ziarnach (slajd 10).
+  osobnych danych i innych ziarnach (slajd 13).
+- **Czy libmvec to uczciwe porównanie z PySR?** Tak, to standardowa część glibc, nie nasza
+  biblioteka. Julia w PySR też ma opcję szybszych pętli (`turbo`), której nie włączaliśmy, bo
+  zostawiamy PySR w ustawieniach domyślnych. Bez libmvec v4 nadal jest 1,5–2,8 razy szybszy od v3.
+- **Dlaczego nie `-march=native`?** Program ma działać na każdym procesorze x86-64. AVX2 włączamy
+  tylko w funkcjach libmvec i tylko po sprawdzeniu w czasie działania, że procesor go ma.
+- **Skąd wiadomo, że profil jest wiarygodny?** `perf` próbkuje ok. 1000 razy na sekundę, razem
+  45 tysięcy próbek. Wynik potwierdza niezależny pomiar ocen na sekundę (slajd 21).
+- **Czy szybsza wersja nie psuje wyników?** Dwie pierwsze poprawki dają wyniki identyczne bit
+  w bit; libmvec różni się najwyżej o 4 ulp, co sprawdzają testy na ponad 4000 punktach.

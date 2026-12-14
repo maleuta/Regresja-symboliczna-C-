@@ -62,7 +62,10 @@ tests/test_sr.cpp           sr_tests              CSV, data, expression, custom 
 tests/test_search.cpp       sr_search_tests       editing, pow, constraints, variation, optimizer, search, template
 tests/test_util.hpp                               check / near / throws helpers
 scripts/                                          run_benchmark.sh, run_extended.sh, check_clean_build.sh
-results/                                          plans, environment, runs.csv, summary.md (v2; v1 in results/v1)
+scripts/profile/                                  profile.sh (perf → folded stacks), fold.py, throughput.sh
+scripts/plots/make_figures.py                     matplotlib figures shared by the report and the slides
+results/                                          benchmark/ and extended/: v4 (current); v1/, v2/, v3/: older
+                                                  iterations; profile/: perf stacks and throughput.csv
 baseline/run_pysr.py                              PySR pilot and benchmark runs (Python is used only for PySR)
 presentation/                                     slides, visualizer, traces, speaker script (section 10)
 ```
@@ -159,31 +162,36 @@ Both operations cost O(n · depth), which is negligible for n ≤ 20.
 the tree with new values in the same order and throws if the count differs. The
 constant optimizer works on this flat vector (section 6.6).
 
-### 4.3 Evaluation: reference interpreter and compiled prediction
+### 4.3 Evaluation: reference interpreter and column-wise `Evaluator`
 
 `evaluate(expression, functions, names, values)` is a straightforward recursive
 interpreter for one row. It checks the variable names (no duplicates, finite values)
 on every call, which makes it the readable **reference implementation**.
 
-`predict(expression, functions, dataset)` is the hot path of the search: one call per
-candidate over all training rows. It first **compiles** the tree into a postfix
-program, resolving every operator and variable once:
+`Evaluator` is the hot path of the search (iteration 2 onwards, tuned in iteration 4):
 
-```cpp
-struct Instruction {
-    Expression::Kind kind;
-    double value = 0;                       // constant
-    std::size_t variable = 0;               // column index
-    const UnaryFunction* unary = nullptr;   // resolved registry entry
-    const BinaryFunction* binary = nullptr;
-};
-```
+* The dataset is transposed once into columns.
+* `compile(expression)` turns the tree into a postfix program, resolving every operator
+  (`enum class Op`, built-ins without `std::function`) and variable once.
+* `run()` executes the program node by node; each node computes a **whole column** in one
+  loop over reused buffers. Subtrees without variables are folded to scalars.
+* `run(constants)` executes the same compiled program with replaced constants, in the order
+  of `Expression::constants()` (leaves keep their left-to-right order in postfix). Constant
+  optimization uses it through `optimize_constant_values`, so a trial no longer copies the
+  tree (the v3 profile spent ~17% there).
+* inf/NaN is detected in the loop that writes a column, as an int flag
+  `bad |= !(|x| <= DBL_MAX)` (vectorized by GCC; the v3 version was a separate, scalar pass:
+  ~19% of the time).
+* `sin`, `cos`, `exp`, `log` use glibc **libmvec** (`_ZGVdN4v_*`, four doubles per AVX2
+  call, at most 4 ulp) when CMake finds it and the CPU has AVX2. `use_vector_math(false)`
+  (or `--set vector_math=0` in `sr_benchmark`) switches back to scalar libm.
+* `predict(expression)` = `compile` + `run`.
 
-Then it runs the program for each row on a small reused stack. The hash lookups of
-operator names and the linear search for variable names are paid once per tree,
-not once per node and row. A test (`predict_matches_evaluate_tests`) checks on
-300 random trees that both paths give identical values and fail on the same
-inputs.
+Tests: `predict_matches_evaluate_tests` (scalar mode) checks on 300 random trees that the
+column-wise path gives values identical to `evaluate` and fails on the same inputs;
+`vector_math_tests` checks libmvec against libm (≤ 4 ulp) and `run(constants)` against
+rebuilding the tree; `constant_optimization_tests` checks that `optimize_constant_values`
+and `optimize_constants` agree exactly.
 
 ### 4.4 Errors and undefined arithmetic
 
@@ -735,15 +743,15 @@ Debug, in Release and with AddressSanitizer + UndefinedBehaviorSanitizer
 
 ---
 
-## 9. Results of the C++/PySR comparison: three iterations (07.12–14.12)
+## 9. Results of the C++/PySR comparison: four iterations (07.12–14.12)
 
-| | v1 | v2 | v3 |
-|---|---|---|---|
-| main suite (3 laws, 18 tasks): C++ / PySR recovered | 18 / 18 | 18 / 18 | 18 / 18 |
-| extended suite (9 laws, 135 tasks): C++ recovered | 101 | 113 | **126** |
-| extended suite: PySR recovered | 122 | 121 | 123 |
-| head to head C++ : PySR (sign test p) | 37 : 92 (1.4e-6) | 67 : 58 (0.47) | **92 : 36 (7.9e-7)** |
-| extended: median time to target C++ / PySR [s] | 4.29 / 2.14 | 2.56 / 1.71 | 1.83 / 1.91 |
+| | v1 | v2 | v3 | v4 |
+|---|---|---|---|---|
+| main suite (3 laws, 18 tasks): C++ / PySR recovered | 18 / 18 | 18 / 18 | 18 / 18 | 18 / 18 |
+| extended suite (9 laws, 135 tasks): C++ recovered | 101 | 113 | 126 | **130** |
+| extended suite: PySR recovered | 122 | 121 | 123 | 125 |
+| head to head C++ : PySR (sign test p) | 37 : 92 (1.4e-6) | 67 : 58 (0.47) | 92 : 36 (7.9e-7) | **119 : 14 (6.4e-22)** |
+| extended: median time to target C++ / PySR [s] | 4.29 / 2.14 | 2.56 / 1.71 | 1.83 / 1.91 | **0.63** / 1.82 |
 
 * **v1** (single population of 64, coordinate search). The main suite is a tie. On the extended
   suite PySR is clearly better. The diagnosis found four causes:
@@ -759,6 +767,14 @@ Debug, in Release and with AddressSanitizer + UndefinedBehaviorSanitizer
   population). C++ is significantly better at every noise level: 33:10, 30:14, 29:12. C++
   reaches the target sooner on 7 of 9 laws. PySR still recovers damped oscillation (14 vs 12)
   and resonance (13 vs 12) more often.
+* **v4** (profile-guided speedups, same algorithm; section 4.3). `perf` showed three bottlenecks
+  inside constant optimization: a non-vectorized separate inf/NaN pass (19% of CPU time), a tree
+  copy per trial (17%) and scalar libm `cos`/`exp`/`sin` (11%). After the fixes one loss
+  evaluation takes 2.03 µs instead of 6.10 µs, and the search makes 2.6–4.0x more evaluations per
+  second (1.5–2.8x without libmvec, with bit-identical results). With the same budget C++ now
+  reaches the target sooner on all 9 laws and recovers each law at least as often as PySR:
+  41:4, 40:4, 38:6 per noise level; 18:0 in the main suite. Profiles and throughput:
+  `results/profile/`, `scripts/profile/`.
 * All settings were chosen on separate dev data (seed 777) and dev search seeds (100–105), never
   on the test tasks.
 * Timing caveat: the laptop throttles to about 1.9 GHz under long all-core load, so times are
@@ -766,8 +782,10 @@ Debug, in Release and with AddressSanitizer + UndefinedBehaviorSanitizer
   - In the extended suite C++ and PySR run at the same time on separate cores, so their times are
     comparable.
   - In the main suite they run one after the other, so its times are indicative only.
-* Raw results live in `results/v1`, `results/v2`, `results/benchmark` and `results/extended`.
-  Only aggregates are in git.
+* Raw results live in `results/v1`, `results/v2`, `results/v3` and (v4) `results/benchmark` and
+  `results/extended`. Only aggregates are in git.
+  - In the v4 series PySR's main-suite times were also much shorter than in the v3 series (median
+    0.46 vs 1.08 s), which confirms that only relative times within a series are comparable.
 
 ## 10. Presentation and visualizer (`presentation/`)
 

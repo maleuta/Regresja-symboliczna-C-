@@ -151,16 +151,16 @@ def figure_laws(version):
     save(fig, f"laws_{version}")
 
 
-def figure_time_per_law():
-    runs = read_runs(VERSIONS[LATEST] / "extended" / "runs.csv")
+def figure_time_per_law(version):
+    runs = read_runs(VERSIONS[version] / "extended" / "runs.csv")
     fig, ax = figure()
-    paired_bars(ax, median_time_per_law(runs, "cpp"), median_time_per_law(runs, "pysr"), f"C++ {LATEST}")
+    paired_bars(ax, median_time_per_law(runs, "cpp"), median_time_per_law(runs, "pysr"), f"C++ {version}")
     ax.set_xscale("log")
-    ax.set_xlim(0.1, 30)
+    ax.set_xlim(0.05, 30)  # v4 solves the ideal gas law in under 0.1 s
     ax.set_xticks([0.1, 1, 10], ["0,1 s", "1 s", "10 s"])
     ax.set_xlabel("mediana czasu do celu (krócej = lepiej)")
     legend_on_top(ax, 2)
-    save(fig, f"time_per_law_{LATEST}")
+    save(fig, f"time_per_law_{version}")
 
 
 def figure_iterations():
@@ -177,7 +177,7 @@ def figure_iterations():
     ax.axhline(sum(pysr) / len(pysr), color=PYSR, linewidth=1.4, linestyle="--")
     ax.text(0.5, max(pysr) + 1.2, f"PySR: {min(pysr)}–{max(pysr)} ({len(pysr)} pomiary)", color=TEXT, fontsize=7,
             ha="center")
-    ax.set_ylim(90, 135)
+    ax.set_ylim(90, 137)
     ax.set_ylabel("odtworzone trudniejsze prawa (z 135)")
     ax.tick_params(axis="x", colors=TEXT)
     ax.tick_params(axis="y", colors=MUTED)
@@ -255,6 +255,8 @@ def figure_microbenchmark():
     if "v4" in VERSIONS:
         series[1] = ("C++ v2/v3", "#519CED", series[1][2])
         series.insert(2, ("C++ v4", CPP, read_micro(VERSIONS["v4"] / "benchmark" / "microbenchmark_cpp.csv")))
+        # PySR from the same run as C++ v4, so both were measured under the same machine conditions.
+        series[3] = ("PySR (Julia)", PYSR, read_micro(VERSIONS["v4"] / "benchmark" / "microbenchmark_pysr.csv"))
     fig, ax = figure()
     positions = list(range(len(problems)))[::-1]
     height = 0.8 / len(series) - 0.02
@@ -467,7 +469,8 @@ def figure_flame(label, title):
 def main():
     for version in VERSIONS:
         figure_laws(version)
-    figure_time_per_law()
+    for version in {"v3", LATEST}:  # iteration 3 in the report, the latest everywhere
+        figure_time_per_law(version)
     figure_iterations()
     figure_duels()
     figure_ecdf()

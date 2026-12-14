@@ -1,5 +1,5 @@
 % Prezentacja na 14.12.2026 w motywie AGH (beamerthemeAGH): szablon wyrażenia, porównanie z PySR
-% w trzech iteracjach (v1 -> v2 -> v3), porządki w kodzie, pakiet końcowy.
+% w czterech iteracjach (v1 -> v2 -> v3 -> v4), porządki w kodzie, pakiet końcowy.
 % Kontynuacja slides_agh.tex (etapy 09.11--23.11); podstaw regresji symbolicznej nie powtarzamy.
 % Tekst wystąpienia do każdego slajdu: presentation/skrypt_14_12.md.
 % Szablon Overleaf: https://www.overleaf.com/latex/templates/beamer-theme-agh/kdgyvspcfhhz
@@ -99,13 +99,10 @@
 }
 
 \title[Regresja symboliczna w C++23]{Regresja symboliczna w C++23}
-\subtitle{Szablon wyrażenia i porównanie z PySR w trzech iteracjach}
+\subtitle{Szablon wyrażenia i porównanie z PySR w czterech iteracjach}
 \author[Studio projektowe 1]{Studio projektowe 1}
 \institute[AGH]{Akademia Górniczo-Hutnicza im. Stanisława Staszica w Krakowie}
 \date{14 grudnia 2026}
-
-% Wyniki trzeciej iteracji, uzupełniane po zakończeniu pomiarów.
-\newcommand{\pending}{{\color{aghmuted}\itshape (po zakończeniu pomiarów v3)}}
 
 % Styl wykresów: cienkie słupki bez obramowań, odstęp między słupkami, jasna siatka,
 % legenda z małymi kwadratami nad wykresem, tekst w kolorach tekstu (nie serii).
@@ -147,7 +144,7 @@
     \item \textbf{Iteracja 1} --- pierwsze pomiary: PySR wyraźnie lepszy
     \item \textbf{Iteracja 2} --- szybsze liczenie wzorów, BFGS: remis z PySR
     \item \textbf{Iteracja 3} --- model wysp: C++ wyraźnie lepszy od PySR
-    \item \textbf{Iteracja 4} --- profilowanie (\texttt{perf}): 2,6--4 razy więcej ocen na sekundę
+    \item \textbf{Iteracja 4} --- profilowanie (\texttt{perf}): 3$\times$ szybsza ocena, przewaga 119 : 14
     \item \textbf{Porządki w kodzie}, raport końcowy, odtwarzalność
   \end{enumerate}
 \end{frame}
@@ -463,7 +460,8 @@
       \begin{itemize}\footnotesize\setlength{\itemsep}{4pt}
         \item jeden wzór liczy się 2--7$\times$ szybciej niż w v1
         \item w wyszukiwaniu: 4--7$\times$ więcej sprawdzonych wzorów na sekundę
-        \item szybciej niż Julia w PySR dla $+,-,\times,/$; przy $\cos$ prawie równo, bo czas zabiera sam cosinus
+        \item szybciej niż Julia w PySR dla $+,-,\times,/$; przy $\cos$ wolniej, bo czas zabiera sam cosinus
+        \item poprawiła to dopiero \textbf{iteracja 4} (libmvec): oscylator 15,2 $\to$ 3,2\,ns
       \end{itemize}
     \end{column}
   \end{columns}
@@ -653,9 +651,29 @@
   \end{columns}
 \end{frame}
 
+% ============================================================================ I4-5
+\begin{frame}{Iteracja 4: wyniki}
+  \begin{columns}[c]
+    \begin{column}{0.36\textwidth}
+      \textbf{Trudniejsze: C++ wyraźnie lepszy}\par\smallskip
+      {\footnotesize
+      odtworzono \textbf{130} (v3: 126) wobec \textbf{125}\par\smallskip
+      pojedynki \textbf{119 : 14} \\ {\color{textsec}($p = 6\cdot10^{-22}$; v3: 92 : 36)}\par\smallskip
+      przy każdym szumie: 41\,:\,4, 40\,:\,4, 38\,:\,6\par\smallskip
+      mediana czasu do celu \textbf{0,63\,s} (v3: 1,83\,s), PySR 1,82\,s\par}
+      \bigskip
+      \textbf{Proste: oba 18/18}\par
+      {\footnotesize\color{textsec} pojedynki 18 : 0 dla C++ (v3: 13 : 4)\par}
+    \end{column}
+    \begin{column}{0.62\textwidth}
+      \includegraphics[width=\linewidth]{figures/laws_v4.pdf}
+    \end{column}
+  \end{columns}
+\end{frame}
+
 % ============================================================================ 15
 \section{Porównanie}
-\begin{frame}{Trzy iteracje i PySR}
+\begin{frame}{Cztery iteracje i PySR}
   \begin{columns}[T]
     \begin{column}{0.47\textwidth}
       \centering{\small\textbf{Odtworzone trudniejsze prawa (z 135)}}\par\smallskip
@@ -669,17 +687,16 @@
 \end{frame}
 
 % ============================================================================ 16
-\begin{frame}{Gdzie który system jest szybszy (v3)}
+\begin{frame}{Gdzie który system jest szybszy (v4)}
   \begin{columns}[c]
     \begin{column}{0.60\textwidth}
-      \includegraphics[width=\linewidth]{figures/time_per_law_v3.pdf}
+      \includegraphics[width=\linewidth]{figures/time_per_law_v4.pdf}
     \end{column}
     \begin{column}{0.37\textwidth}
       \begin{itemize}\footnotesize\setlength{\itemsep}{4pt}
-        \item C++ szybszy przy \textbf{7 z 9} praw, często kilka razy (gaz, Coulomb, zasięg)
-        \item PySR szybszy przy rozkładzie Gaussa i rezonansie
-        \item PySR odtworzył częściej drgania tłumione (14 wobec 12) i rezonans (13 wobec 12)
-        \item C++ częściej: masa relatyw.\ (13 wobec 9) i zasięg rzutu (15 wobec 13)
+        \item C++ szybszy przy \textbf{wszystkich 9} prawach (v3: 7 z 9), zwykle 3--7 razy; gaz doskonały 15 razy
+        \item Gauss i rezonans, gdzie w v3 wygrywał PySR, przyspieszyły najbardziej (libmvec: $\exp$, $\cos$)
+        \item C++ odtwarza częściej lub tak samo przy każdym prawie (energia, zasięg, masa relatyw., drgania)
       \end{itemize}
       {\scriptsize\color{textsec} Oś pozioma logarytmiczna; czas tylko z zadań, w których prawo odtworzono.\par}
     \end{column}
@@ -687,17 +704,18 @@
 \end{frame}
 
 % ============================================================================ 17
-\begin{frame}{Jak szybko: ile zadań rozwiązanych po $t$ sekundach (v3)}
+\begin{frame}{Jak szybko: ile zadań rozwiązanych po $t$ sekundach (v4)}
   \begin{columns}[c]
     \begin{column}{0.60\textwidth}
-      \includegraphics[width=\linewidth]{figures/ecdf_v3.pdf}
+      \includegraphics[width=\linewidth]{figures/ecdf_v4.pdf}
     \end{column}
     \begin{column}{0.37\textwidth}
       \textbf{Jak czytać:} punkt na krzywej mówi, jaki odsetek ze 135 zadań system rozwiązał w~ciągu danego czasu.\par\medskip
       \begin{itemize}\footnotesize\setlength{\itemsep}{4pt}
         \item C++ rusza od razu; PySR potrzebuje ok.\ 0,5\,s na samo uruchomienie wyszukiwania
-        \item C++ prowadzi przez cały czas
-        \item na końcu: C++ 93\%, PySR 91\%
+        \item połowę zadań C++ rozwiązuje w \textbf{0,7\,s} (v3: 2,0\,s), PySR w 2,3\,s
+        \item 90\% zadań: C++ 14\,s, PySR 33\,s
+        \item na końcu: C++ 96\%, PySR 93\%
       \end{itemize}
     \end{column}
   \end{columns}
@@ -739,7 +757,7 @@
     \begin{column}{0.50\textwidth}
       \textbf{Raport LaTeX}
       \begin{itemize}\footnotesize
-        \item przegląd literatury, metoda, dane, wyniki trzech iteracji, dyskusja, wnioski
+        \item przegląd literatury, metoda, dane, wyniki czterech iteracji, profilowanie, dyskusja, wnioski
         \item tabele generowane automatycznie z wyników pomiarów
         \item dodatek: jak odtworzyć wszystkie pomiary
       \end{itemize}
@@ -764,24 +782,27 @@ scripts/run_extended.sh
   \begin{columns}[T]
     \begin{column}{0.50\textwidth}
       \textbf{Co osiągnęliśmy}
-      \begin{itemize}\footnotesize\setlength{\itemsep}{3pt}
+      \begin{itemize}\footnotesize\setlength{\itemsep}{2pt}
         \item wszystkie funkcje z planu, w tym szablon wyrażenia
         \item na prostych prawach oba systemy bezbłędne
-        \item na trudniejszych: od \textbf{37 : 92} (v1) przez remis (v2) do \textbf{92 : 36} (v3) w pojedynkach z PySR
-        \item odtworzone prawa: 101 $\to$ 113 $\to$ \textbf{126} na 135 (PySR: 123)
+        \item pojedynki z PySR na trudniejszych: \textbf{37 : 92} (v1) $\to$ remis (v2) $\to$ 92 : 36 (v3) $\to$ \textbf{119 : 14} (v4)
+        \item odtworzone prawa: 101 $\to$ 113 $\to$ 126 $\to$ \textbf{130} na 135 (PySR: 121--125)
+        \item ocena wzoru 3 razy szybsza dzięki profilowaniu
       \end{itemize}
     \end{column}
     \begin{column}{0.46\textwidth}
       \textbf{Czego się nauczyliśmy}
-      \begin{itemize}\footnotesize\setlength{\itemsep}{3pt}
-        \item najpierw mierzyć, potem poprawiać: każda zmiana wynikała z diagnozy
+      \begin{itemize}\footnotesize\setlength{\itemsep}{2pt}
+        \item najpierw mierzyć, potem poprawiać
         \item ustawienia dobierać na osobnych danych
-        \item najwięcej dały wyspy i szybkie liczenie wzorów
+        \item wyspy dały najwięcej odtworzonych praw, profilowanie --- szybkości
+        \item 2 z 3 wąskich gardeł leżały poza samym liczeniem
       \end{itemize}
       \textbf{Ograniczenia}
-      \begin{itemize}\footnotesize\setlength{\itemsep}{3pt}
+      \begin{itemize}\footnotesize\setlength{\itemsep}{2pt}
         \item dane syntetyczne, jedna maszyna
-        \item czasy porównujemy tylko w~jednej serii (laptop zwalnia przy długim obciążeniu)
+        \item czasy porównujemy w~jednej serii (laptop zwalnia, gdy się nagrzewa)
+        \item libmvec tylko na x86-64 z AVX2
       \end{itemize}
     \end{column}
   \end{columns}
