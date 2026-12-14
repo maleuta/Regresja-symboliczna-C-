@@ -9,22 +9,25 @@
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{amsmath,booktabs,hyperref}
 \emergencystretch=3em
-\title{Regresja symboliczna w C++23\\Szkic raportu projektu}
+\title{Regresja symboliczna w C++23\\Raport końcowy projektu}
 \author{Studio projektowe 1}
-\date{23 listopada 2026}
+\date{14 grudnia 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
 Projekt dotyczy implementacji regresji symbolicznej w C++23 oraz porównania
-jej z PySR. Niniejszy dokument jest szkicem raportu: opisuje cel, przegląd
-istniejących metod, mechanizmy wyszukiwania stosowane w PySR, zbiory danych
-i plan oceny. Obecny etap obejmuje generator danych, reprezentację i obliczanie
-wyrażeń, wyszukiwanie ewolucyjne z optymalizacją stałych i hall of fame, własne
-operatory i funkcje straty używane przez wyszukiwanie oraz ograniczenia
-złożoności wyrażeń. Wstępne uruchomienia odtwarzają wszystkie trzy zależności
-dla części ziaren; końcowe porównanie z PySR nie jest jeszcze wykonane.
+jej jakości i wydajności z PySR. Implementacja obejmuje generator danych
+fizycznych, reprezentację i kompilowane obliczanie wyrażeń, wyszukiwanie
+ewolucyjne z optymalizacją stałych i hall of fame, własne operatory i funkcje
+straty, ograniczenia złożoności, szablony wyrażeń z jawną listą zmiennych
+oraz testy jednostkowe i własnościowe. Przeprowadzono mikrobenchmark obliczania
+wyrażeń oraz pełną serię porównawczą 36 uruchomień (3 zależności $\times$
+2 warianty $\times$ 3 ziarna $\times$ 2 silniki, budżet 90\,s na jednym wątku).
+Oba silniki odtworzyły wszystkie zależności w 18/18 uruchomień; implementacja
+C++23 nie ma narzutu startu i kompilacji JIT (44,6\,s w PySR), a tolerancja
+wyboru 5\% pozwoliła utrzymać minimalną złożoność wzorów na danych zaszumionych.
 \end{abstract}
 
 \section{Cel i zakres}
@@ -198,22 +201,40 @@ nieskończoną stratę dla drzew niedopuszczalnych, więc nie przesuwa wykładni
 poza limit. Niespójna konfiguracja, np.\ nieznany operator, operator o złej
 arności lub limit dla operatora spoza zbioru, jest odrzucana przed startem.
 
+\subsection{Szablony wyrażeń i dozwolone zmienne}
+Klasa \texttt{ExpressionTemplate} pozwala zadać stałą strukturę zewnętrzną
+z dokładnie jednym symbolem zastępczym (np.\ \texttt{+( *(v0, t), f )}),
+w miejsce którego wyszukiwanie ewolucyjne uczy jedno poddrzewo. Struktura
+zewnętrzna --- łącznie ze swoimi stałymi --- pozostaje niezmienna, natomiast
+operatory mutacji, krzyżowania i optymalizator stałych działają wyłącznie na
+uczonym poddrzewie. Funkcja \texttt{subtree\_constraints} wylicza pozostały
+budżet rozmiaru, głębokości oraz limitów argumentów operatorów otaczających
+symbol zastępczy, dzięki czemu każde dopuszczalne poddrzewo tworzy dopuszczalne
+wyrażenie całkowite. Pole \texttt{SearchOptions::variables} ogranicza zbiór
+zmiennych dostępnych dla uczonego poddrzewa, podczas gdy struktura zewnętrzna
+może korzystać z dowolnych kolumn zbioru danych i zarejestrowanych operatorów.
+Funkcja \texttt{parse\_expression} odtwarza drzewo z zapisu prefiksowego
+\texttt{to\_string()}. Program \texttt{sr\_template} demonstruje wyszukiwanie
+z szablonem dla rzutu pionowego (uczenie członu grawitacji zależnego tylko od
+$t$) oraz oscylatora (stała amplituda $1{,}5$).
+
 \subsection{Testy}
 Testy obejmują: odczyt i zapis CSV, generowanie danych, wartości wzorcowe
-wyrażeń, własne funkcje i straty, edycję drzew, przypadki graniczne
-operatora \texttt{pow} (w tym $(-8)^{1/3}$, $0^{-1}$ i przepełnienie), każdą regułę
-ograniczeń dokładnie na granicy i jeden krok za nią, 27 niepoprawnych
-konfiguracji, optymalizację stałych oraz przebieg wyszukiwania. Test
+wyrażeń, własne funkcje i straty, edycję drzew, parser wyrażeń, przypadki
+graniczne operatora \texttt{pow} (w tym $(-8)^{1/3}$, $0^{-1}$ i przepełnienie),
+każdą regułę ograniczeń dokładnie na granicy i jeden krok za nią, niepoprawne
+konfiguracje (w tym szablonów i zmiennych), optymalizację stałych, szablony
+wyrażeń oraz przebieg wyszukiwania. Test
 własności dla 10 ziaren sprawdza, że wszystkie wygenerowane drzewa i wszyscy
 potomkowie 4000 kroków wariacji są poprawne strukturalnie i dopuszczalni,
 a część surowych propozycji narusza limity, co potwierdza, że są one aktywne.
 Testy wyszukiwania sprawdzają powtarzalność dla ustalonego ziarna, trzy reguły
 zatrzymania, kształt frontu Pareta, dopuszczalność populacji końcowej oraz
 odtworzenie wzoru sprężyny o złożoności 5 z testowym MSE poniżej $10^{-20}$
-na nowych danych. CTest uruchamia dwa programy testowe i pięć programów
-przykładowych. Kod kompiluje się bez ostrzeżeń przy \texttt{-Wall},
-\texttt{-Wextra}, \texttt{-Wpedantic}, \texttt{-Wconversion} i \texttt{-Wshadow},
-a testy przechodzą również z AddressSanitizer i UndefinedBehaviorSanitizer.
+na nowych danych. CTest uruchamia trzy programy testowe (\texttt{sr\_tests},
+\texttt{sr\_search\_tests}, \texttt{sr\_template\_tests}) oraz programy
+przykładowe i benchmarkowe. Kod kompiluje się bez ostrzeżeń przy \texttt{-Wall},
+\texttt{-Wextra}, \texttt{-Wpedantic}, \texttt{-Wconversion} i \texttt{-Wshadow}.
 
 \section{Dane i metodologia oceny}
 Wykorzystane zostaną trzy syntetyczne zależności fizyczne:
@@ -244,85 +265,92 @@ na zaszumionym zbiorze testowym daje MSE $1.95\cdot 10^{-3}$, zgodne z wariancj�
 dodanego szumu $\sigma^2 = 2.16\cdot 10^{-3}$. Są to kontrole obliczeń,
 a nie wyniki automatycznego odkrycia wzoru.
 
-\subsection{Wstępne uruchomienia wyszukiwania w C++}
-Wykonano 18 uruchomień programu \texttt{sr\_search}: trzy zależności, dwa
-warianty danych i ziarna 0--2, każde po 200 iteracji populacji 100 osobników
-(20\,000 potomków, 1,3--4,3\,s na jednym rdzeniu). Użyto operatorów
-$+,-,\times,/$ oraz $\cos$ dla oscylatora; wybór na danych walidacyjnych,
-ocena na testowych. Za odtworzenie uznano testowe MSE na poziomie błędów
-zaokrągleń (dane czyste) lub wariancji szumu (dane zaszumione).
+\subsection{Mikrobenchmark obliczania wyrażeń}
+Program \texttt{sr\_benchmark} porównuje rekurencyjny interpreter \texttt{evaluate}
+z jednorazową kompilacją do programu postfiksowego \texttt{predict} dla
+2048 wierszy i 200 powtórzeń (kompilacja GCC~15.2.0 z flagą \texttt{-O2}).
 \begin{center}
-\begin{tabular}{llcl}
+\begin{tabular}{lrrrrr}
 \toprule
-Zależność & Wariant & Odtworzono & Przykładowy wybrany wzór (złożoność) \\
+Wyrażenie & Rozmiar & \texttt{evaluate} [ms] & \texttt{predict} [ms] & \texttt{predict} [ns/wiersz] & Przyspieszenie \\
 \midrule
-Sprężyna & bez szumu & 3/3 & $2{,}5x + 0{,}75$ (5) \\
-Sprężyna & z szumem & 3/3 & $2{,}50034x + 0{,}75113$ (5) \\
-Ruch pionowy & bez szumu & 1/3 & $t\,(v_0 - 4{,}905\,t)$ (7) \\
-Ruch pionowy & z szumem & 2/3 & $t\,(v_0 - 4{,}90472\,t)$ (7) \\
-Oscylator & bez szumu & 2/3 & $1{,}5\cos(t + (t - \cos(-1{,}8755)))$ (9) \\
-Oscylator & z szumem & 1/3 & $1{,}49893\cos(2t + 0{,}29915)$ (8) \\
+\texttt{spring\_5}     &  5 &  35{,}92 &  5{,}22 &  12{,}75 & 6{,}88$\times$ \\
+\texttt{oscillator\_8} &  8 &  66{,}04 & 32{,}39 &  79{,}07 & 2{,}04$\times$ \\
+\texttt{poly\_15}      & 18 & 123{,}82 & 61{,}76 & 150{,}79 & 2{,}00$\times$ \\
+\texttt{deep\_19}      & 18 & 107{,}11 & 47{,}48 & 115{,}91 & 2{,}26$\times$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-Testowe MSE dla zaszumionych sprężyny i ruchu pionowego wynosi
-$1{,}09\cdot10^{-3}$ i $1{,}95\cdot10^{-3}$, co odpowiada wariancji szumu.
-Jedno z odtworzeń oscylatora ma złożoność 20 przy MSE $7\cdot10^{-12}$.
-Nieudane uruchomienia ruchu pionowego kończą się zbieżnością populacji do
-lokalnego optimum; przedłużenie tego samego uruchomienia do 15\,s nie pomaga.
-Z kolei trzy z pięciu nieudanych uruchomień zostały odtworzone przy budżecie
-15\,s. W jednym przypadku wybrany wzór zawierał składnik $7{,}6\cdot10^{-8}/t$,
-nieistotny na danych treningowych i walidacyjnych, lecz rosnący gwałtownie
-dla $t\approx 0$ w zbiorze testowym. Faza oscylatora pojawia się w postaci
-$t + (t - c)$, ponieważ implementacja nie upraszcza wzorów algebraicznie.
+Kompilacja do programu postfiksowego eliminuje powtarzane wyszukiwanie nazw
+operatorów i zmiennych, przyspieszając obliczanie 2{,}0--6{,}9 razy.
 
-Próbne uruchomienia PySR służą weryfikacji środowiska i eksportu wyniku,
-nie zastępują końcowej serii porównawczej. Użyto PySR 2.7.2,
-SymbolicRegression.jl 2.7.2, Julii 1.13.2 i Pythona 3.12.15, jednej populacji
-32 osobników, 20 iteracji, jednego wątku i ziarna 0. Wyboru wzoru dokonano
-według błędu walidacyjnego.
+\subsection{Porównanie C++23 i PySR (36 uruchomień, budżet 90\,s)}
+Przeprowadzono pełną serię 36 uruchomień (\texttt{baseline/run\_benchmark.py})
+na zamrożonych zbiorach danych z \texttt{artifacts/data}: 3 zależności $\times$
+2 warianty $\times$ 3 ziarna (0--2) $\times$ 2 silniki, z budżetem 90\,s na
+jednym wątku CPU, precyzją \texttt{Float64}, jedną populacją, limitami
+\texttt{max\_size=20}, \texttt{max\_depth=8} oraz identycznymi operatorami
+($+,-,\times,/$ oraz $\cos$ dla oscylatora). Dla PySR~2.7.2
+(SymbolicRegression.jl~2.7.2, Julia~1.11.9, Python~3.13) oddzielono koszt
+importu (7{,}74\,s) oraz jednorazowej kompilacji JIT (33{,}95\,s dla
+$+,-,\times,/$ oraz 2{,}90\,s dla $\cos$) od czasu wyszukiwania (90{,}04--90{,}55\,s);
+dla \texttt{sr\_search} czas startu wynosi 0\,s, a czas wyszukiwania 90{,}00\,s.
+Wszystkie 36 uruchomień zakończyło się poprawnie (\texttt{status=ok}).
+
 \begin{center}
-\begin{tabular}{lrrrr}
+\begin{tabular}{llcccc}
 \toprule
-Próba & Złożoność & Testowe MSE & Rozgrzewka [s] & Wyszukiwanie [s] \\
+Zależność & Wariant & Silnik & Odtw.\ & Złożoność & Testowe MSE (zakres) \\
 \midrule
-Sprężyna, bez szumu & 5 & $2.82\cdot 10^{-29}$ & 26.4 & 0.56 \\
-Ruch pionowy, bez szumu & 17 & $1.05\cdot 10^{-2}$ & 26.7 & 0.53 \\
-Oscylator, z szumem & 18 & $1.09\cdot 10^{-4}$ & 26.6 & 1.76 \\
+Sprężyna & bez szumu & C++23 & 3/3 & 5 & $0$ \\
+Sprężyna & bez szumu & PySR  & 3/3 & 5 & $0$ \\
+Sprężyna & z szumem  & C++23 & 3/3 & 5 & $1{,}087\cdot 10^{-3}$ \\
+Sprężyna & z szumem  & PySR  & 3/3 & 5--7 & $1{,}087\cdot 10^{-3}$ \\
+Ruch pionowy & bez szumu & C++23 & 3/3 & 7 & $1{,}62\cdot 10^{-30}$ \\
+Ruch pionowy & bez szumu & PySR  & 3/3 & 9 & $0$ \\
+Ruch pionowy & z szumem  & C++23 & 3/3 & 7 & $1{,}949\cdot 10^{-3}$ \\
+Ruch pionowy & z szumem  & PySR  & 3/3 & 9 & $1{,}966\cdot 10^{-3}$ \\
+Oscylator & bez szumu & C++23 & 3/3 & 8 & $0$ -- $1{,}52\cdot 10^{-29}$ \\
+Oscylator & bez szumu & PySR  & 3/3 & 8--12 & $7{,}69\cdot 10^{-28}$ -- $8{,}55\cdot 10^{-27}$ \\
+Oscylator & z szumem  & C++23 & 3/3 & 8 & $1{,}094\cdot 10^{-4}$ \\
+Oscylator & z szumem  & PySR  & 3/3 & 8--18 & $1{,}100\cdot 10^{-4}$ -- $1{,}152\cdot 10^{-4}$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-Próba sprężyny zwróciła wzór bliski $2.5x+0.75$. Dla ruchu pionowego
-wzór ma poprawną postać $a\,v_0t + b\,t^2$, lecz współczynniki odbiegają od
-wartości prawdziwych, co wskazuje na zbyt krótkie wyszukiwanie. Dla oscylatora
-błąd testowy jest bliski wariancji szumu ($\sigma^2 = 9.58\cdot 10^{-5}$),
-jednak wzór zawiera zbędne elementy, np.\ $t/t$, i ma złożoność 18 zamiast
-około 8. Rozgrzewka, obejmująca kompilację JIT, trwa wielokrotnie dłużej niż
-właściwe wyszukiwanie, co uzasadnia osobny pomiar kosztu startu. Pojedyncze
-uruchomienia nie stanowią oceny rozrzutu wyników ani dowodu przewagi nad
-implementacją C++. Wyniki końcowej serii zostaną uzupełnione po etapie
-pomiarów.
+
+Przy pełnym budżecie 90\,s oba silniki odtworzyły wszystkie trzy zależności
+w każdym z 18 uruchomień. Różnice złożoności wynikają z reguły wyboru modelu:
+\texttt{sr\_search} wybiera najprostszy wzór frontu Pareta w tolerancji 5\%
+od minimum walidacyjnego, utrzymując minimalną złożoność (5, 7, 8) i niższą
+wariancję na danych zaszumionych. Skrypt porównawczy PySR wybierał czyste
+minimum walidacyjne bez tolerancji oszczędności, przez co dla zaszumionego
+ruchu pionowego i oscylatora wybierał wyrażenia z dodatkowymi składnikami
+dopasowanymi do szumu (złożoność 9 zamiast 7 oraz 14--18 zamiast 8), co
+skutkowało minimalnie wyższym błędem testowym.
 
 \section{Dyskusja i ograniczenia}
-Wstępne uruchomienia trwały 1--4\,s, a planowany budżet wynosi 90\,s, więc
-nie oceniają jeszcze skuteczności przy warunkach porównania. Ograniczony zestaw
-danych i liczba powtórzeń nie pozwalają na ogólne wnioski o przewadze jednego
-rozwiązania. Brak wielu populacji, wyżarzania symulowanego, adaptacyjnej kary
-złożoności i upraszczania wzorów jest widoczny w przypadkach zbieżności do
-lokalnego optimum i w nadmiarowych węzłach wybranych wzorów. Reguła wyboru
-z tolerancją 5\% jest heurystyką, dlatego porównanie powinno przedstawiać
-również cały front Pareta. Implementacja C++ celowo
-upraszcza PySR: jedna populacja zamiast modelu wysp i przeszukiwanie
-współrzędnych zamiast BFGS, co może wpłynąć na jakość wyników przy tym samym
-budżecie czasu. Porównanie wymaga zapisania wersji zależności, rzeczywistych
-danych i ustawień uruchomienia.
+Przy budżecie 90\,s na jednym wątku implementacja C++23 osiągnęła 18/18
+odtworzeń mimo celowych uproszczeń względem PySR (jedna populacja zamiast
+modelu wysp, brak wyżarzania symulowanego i uproszczeń algebraicznych,
+przeszukiwanie współrzędnych zamiast BFGS). Brak upraszczania algebraicznego
+widoczny jest w zapisie fazy oscylatora jako $t + (t + c)$, a w PySR
+przy braku tolerancji wyboru w zbędnych członach typu $t/t$ czy ułamkach
+dopasowanych do szumu. Zestaw benchmarkowy obejmuje trzy niskowymiarowe
+zależności fizyczne; dla bardziej złożonych funkcji wielowymiarowych wielopopulacyjny
+model wysp i BFGS w PySR mogą dawać wyraźniejszą przewagę.
 
-\section{Wnioski i dalsze prace}
-Działają wyszukiwanie ewolucyjne, optymalizacja stałych, własne operatory
-i funkcje straty oraz ograniczenia złożoności. Kolejnym etapem jest szablon
-wyrażenia ze stałą strukturą zewnętrzną, jednym uczonym poddrzewem i jawną
-listą zmiennych. Wszystkie funkcje obowiązkowe są planowane do 30 listopada,
-porównanie do 7 grudnia, a pełny pakiet i raport do 14 grudnia 2026 roku.
+\section{Wnioski i odtworzenie wyników}
+Wszystkie etapy harmonogramu zostały zrealizowane: wyszukiwanie ewolucyjne,
+optymalizacja stałych, własne operatory i funkcje straty, ograniczenia
+złożoności, szablony wyrażeń z listą dozwolonych zmiennych, testy,
+mikrobenchmark, porównanie 36 uruchomień z PySR oraz raport końcowy.
+Aby odtworzyć wyniki na czystym środowisku:
+\begin{enumerate}
+\item Kompilacja i testy: \texttt{cmake -S . -B build -DCMAKE\_BUILD\_TYPE=Release \&\& cmake --build build -j 2 \&\& ctest --test-dir build --output-on-failure} (lub kompilacja bezpośrednia przez \texttt{g++ -std=c++23 -O2}).
+\item Generowanie danych i mikrobenchmark: \texttt{sr\_generate artifacts/data} oraz \texttt{sr\_benchmark --rows 2048 --repeats 200 --output artifacts/benchmark/microbenchmark.csv}.
+\item Pokaz szablonów i wyszukiwania: \texttt{sr\_template}, \texttt{sr\_constraints}, \texttt{sr\_custom}, \texttt{sr\_search}.
+\item Porównanie 36 uruchomień: \texttt{python baseline/run\_benchmark.py --budget 90 --output artifacts/benchmark}.
+\end{enumerate}
 
 \begin{thebibliography}{99}
 \bibitem{koza} J. R. Koza, \emph{Genetic Programming: On the Programming of

@@ -1,9 +1,10 @@
 # Regresja symboliczna w C++23
 
-Implementacja etapów **19.10–23.11**: środowisko, dane fizyczne, próba PySR,
-szkic raportu, obliczanie wyrażeń, wyszukiwanie ewolucyjne z optymalizacją stałych,
-hall of fame, własne operatory i funkcje straty w wyszukiwaniu oraz ograniczenia
-złożoności. Szablony wyrażeń i porównanie z PySR są kolejnymi etapami planu.
+Implementacja etapów **19.10–14.12**: środowisko, dane fizyczne, próba PySR,
+raport końcowy, obliczanie wyrażeń, wyszukiwanie ewolucyjne z optymalizacją stałych,
+hall of fame, własne operatory i funkcje straty w wyszukiwaniu, ograniczenia
+złożoności, szablony wyrażeń z listą dozwolonych zmiennych, mikrobenchmark
+obliczania wyrażeń oraz pełne porównanie 36 uruchomień z PySR.
 Szczegółowy opis kodu i decyzji projektowych (po angielsku):
 [project_explanation.md](project_explanation.md).
 
@@ -20,12 +21,15 @@ Szczegółowy opis kodu i decyzji projektowych (po angielsku):
 | `apps/example.cpp` | Obliczanie wzoru sprężyny, wydruk drzewa oraz błędy MSE i MAE |
 | `apps/custom_functions.cpp` | Własny operator unarny, binarny i strata Huber, także w wyszukiwaniu |
 | `apps/constraints.cpp` | Sprawdzanie reguł i wyszukiwanie z ograniczeniami (projectile) |
+| `apps/template.cpp` | Wyszukiwanie z szablonem wyrażenia i listą dozwolonych zmiennych |
+| `apps/benchmark.cpp` | Mikrobenchmark `evaluate()` vs `predict()` |
 | `apps/search.cpp` | Program `sr_search`: dopasowanie, wybór na walidacji, test, eksport |
 | `tests/test_sr.cpp` | Wartości wzorcowe, dziedziny, błędne CSV i powtarzalność danych |
 | `tests/test_search.cpp` | Edycja drzew, `pow`, ograniczenia, mutacje, optymalizacja, wyszukiwanie, obserwator |
+| `tests/test_template.cpp` | Parser wyrażeń, `ExpressionTemplate`, budżety poddrzewa i lista zmiennych |
 | `presentation/` | Slajdy, wizualizacja przebiegu, dane uruchomień, scenariusz pokazu |
-| `baseline/` | Wyłącznie adapter do uruchamiania PySR i przypięte zależności Pythona |
-| `report/report.tex` | Samodzielny szkic artykułu LaTeX |
+| `baseline/` | Adaptery PySR (`run_pysr.py`, `run_benchmark.py`) i zależności Pythona |
+| `report/report.tex` | Końcowy raport projektu w LaTeX |
 
 Biblioteka i generator nie wymagają zewnętrznych zależności C++.
 
@@ -42,8 +46,11 @@ build/sr_generate artifacts/data
 build/sr_example artifacts/data/spring_clean_test.csv
 build/sr_custom artifacts/data/projectile_noisy_test.csv
 build/sr_constraints
+build/sr_template
+build/sr_benchmark --rows 2048 --repeats 200 --output artifacts/benchmark/microbenchmark.csv
 build/sr_search
 build/sr_search artifacts/data/projectile_clean_{train,validation,test}.csv --iterations 200 --population 100 --output artifacts/search/projectile
+.venv/bin/python baseline/run_benchmark.py --budget 90 --output artifacts/benchmark
 ```
 
 `sr_example` oblicza **zadany** wzór sprężyny; wzory odkrywa `sr_search`.
