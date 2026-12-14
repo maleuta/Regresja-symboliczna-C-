@@ -83,10 +83,10 @@
 }
 
 \title[Regresja symboliczna w C++23]{Regresja symboliczna w C++23}
-\subtitle{Etapy 09.11, 16.11 i 23.11: ewolucja, MVP, konfigurowalność i ograniczenia}
+\subtitle{Podsumowanie projektu: ewolucja, ograniczenia, szablony i porównanie z PySR}
 \author[Studio projektowe 1]{Studio projektowe 1}
 \institute[AGH]{Akademia Górniczo-Hutnicza im. Stanisława Staszica w Krakowie}
-\date{23 listopada 2026}
+\date{14 grudnia 2026}
 
 \begin{document}
 
@@ -96,7 +96,7 @@
 \end{frame}
 
 % ---------------------------------------------------------------------------- 2
-\begin{frame}{Stan harmonogramu i zakres dzisiejszej prezentacji}
+\begin{frame}{Stan harmonogramu i zakres prezentacji}
   \begin{columns}[T]
     \begin{column}{0.55\textwidth}
       \scriptsize
@@ -106,21 +106,24 @@
         \midrule
         19.10 & C++23/CMake, dane, próba PySR & \textcolor{aghgreen}{\checkmark} \\
         26.10 & drzewa wyrażeń, CSV, rejestr funkcji & \textcolor{aghgreen}{\checkmark} \\
-        \textbf{09.11} & \textbf{wyszukiwanie ewolucyjne} & \textcolor{aghgreen}{\checkmark}\,* \\
-        \textbf{16.11} & \textbf{MVP: stałe, hall of fame, predykcja} & \textcolor{aghgreen}{\checkmark}\,* \\
-        \textbf{23.11} & \textbf{konfigurowalność i ograniczenia} & \textcolor{aghgreen}{\checkmark} \\
-        30.11 & szablon wyrażenia, zamrożenie & --- \\
-        07.12 & 36 uruchomień: C++ vs PySR (90 s) & --- \\
+        09.11 & wyszukiwanie ewolucyjne & \textcolor{aghgreen}{\checkmark} \\
+        16.11 & MVP: stałe, hall of fame, predykcja & \textcolor{aghgreen}{\checkmark} \\
+        23.11 & konfigurowalność i ograniczenia & \textcolor{aghgreen}{\checkmark} \\
+        \textbf{30.11} & \textbf{szablon wyrażenia, lista zmiennych, zamrożenie} & \textcolor{aghgreen}{\checkmark} \\
+        \textbf{07.12} & \textbf{36 uruchomień: C++ vs PySR (90 s) + mikropomiar} & \textcolor{aghgreen}{\checkmark} \\
+        \textbf{14.12} & \textbf{pakiet końcowy, raport LaTeX, testy} & \textcolor{aghgreen}{\checkmark} \\
         \bottomrule
       \end{tabular}\par\medskip
-      {\scriptsize\color{aghmuted}* etapy 09.11 i 16.11 zrealizowane razem z 23.11 --- ograniczenia wymagają działającej pętli wyszukiwania. Plan od 30.11 bez zmian.}
+      {\scriptsize\color{aghmuted}Wszystkie etapy harmonogramu zrealizowane; 21.12 prezentacja końcowa.}
     \end{column}
     \begin{column}{0.41\textwidth}
-      \textbf{Endpointy i elementy do pokazania:}
+      \textbf{Elementy do pokazania na żywo:}
       \begin{itemize}\footnotesize
-        \item \textbf{09.11:} \texttt{sr::Variation}, selekcja turniejowa, cykl ewolucji, reguły stopu, determinizm
-        \item \textbf{16.11:} \texttt{sr::optimize\_constants}, \texttt{sr::fit}, \texttt{sr::predict}, hall of fame, front Pareta, CLI \texttt{sr\_search}
-        \item \textbf{23.11:} \texttt{sr::FunctionRegistry} w pętli wyszukiwania (\texttt{sr\_custom}), \texttt{sr::Constraints} i \texttt{sr::violation()} (\texttt{sr\_constraints})
+        \item \textbf{09--16.11:} ewolucja, stałe, hall of fame (\texttt{sr\_search})
+        \item \textbf{23.11:} własne funkcje i limity (\texttt{sr\_custom}, \texttt{sr\_constraints})
+        \item \textbf{30.11:} szablony i lista zmiennych (\texttt{sr\_template})
+        \item \textbf{07.12:} mikropomiar (\texttt{sr\_benchmark}) i 36 uruchomień z PySR
+        \item \textbf{Wizualizatory:} \texttt{visualizer.html}, \texttt{pipeline.html}, \texttt{comparison.html}
       \end{itemize}
     \end{column}
   \end{columns}
@@ -427,24 +430,123 @@ auto result = sr::fit(forces, options, functions);
   \end{columns}
 \end{frame}
 
+% ---------------------------------------------------------------------------- 10b
+\begin{frame}[fragile]{Etap 30.11: Szablony wyrażeń i lista zmiennych}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Idea (\texttt{ExpressionTemplate}):}
+      \begin{itemize}\footnotesize
+        \item Stała struktura zewnętrzna z jednym symbolem zastępczym \texttt{f}, np.\ \texttt{+(*(v0, t), f)}.
+        \item Zewnętrzne stałe (np.\ amplituda $1{,}5$) nigdy nie są zmieniane ani optymalizowane.
+        \item \texttt{subtree\_constraints()} wylicza pozostały budżet rozmiaru, głębokości i argumentów.
+        \item \texttt{SearchOptions::variables} ogranicza zmienne wyłącznie dozwolone w poddrzewie.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Wyniki \texttt{sr\_template}:}\par\smallskip
+      \scriptsize
+      \begin{tabular}{@{}ll@{}}
+        \toprule
+        Zadanie & Wybrany wzór (walidacyjne MSE) \\
+        \midrule
+        Rzut: $v_0 t + f(t)$ & $v_0 t + t \cdot (t / (-0{,}2039))$ \\
+        \quad (tylko zmienna $t$) & MSE $= 3{,}02\cdot 10^{-31}$ \\
+        Oscylator: $1{,}5\cos(f(t))$ & $1{,}5\cos(t + t + 0{,}3)$ \\
+        \quad ($\cos$ arg.\ $\le 7$) & MSE $= 1{,}55\cdot 10^{-32}$ \\
+        \bottomrule
+      \end{tabular}\par\medskip
+      {\scriptsize\color{aghmuted}Wszystkie 67/67 osobników populacji i hall of fame zachowują strukturę zewnętrzną i listę zmiennych.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------------- 10c
+\begin{frame}{Etap 07.12: Mikropomiar \texttt{evaluate()} vs \texttt{predict()}}
+  \begin{columns}[c]
+    \begin{column}{0.52\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[srplot, ybar, bar width=10pt,
+            ylabel={czas [ns / wiersz]},
+            symbolic x coords={spring\_5,oscillator\_8,poly\_15,deep\_19},
+            xtick=data, x tick label style={font=\scriptsize},
+            ymin=0, ymax=340, legend pos=north west]
+          \addplot[fill=aghred!80, draw=aghred] coordinates {
+            (spring\_5,87.69) (oscillator\_8,161.24) (poly\_15,302.31) (deep\_19,261.50)
+          };
+          \addlegendentry{\texttt{evaluate()} (rekurencyjnie)}
+          \addplot[fill=aghgreen!80, draw=aghgreen] coordinates {
+            (spring\_5,12.75) (oscillator\_8,79.07) (poly\_15,150.79) (deep\_19,115.91)
+          };
+          \addlegendentry{\texttt{predict()} (postfiksowo)}
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \textbf{2048 wierszy $\times$ 200 powtórzeń (\texttt{-O2}):}\par\smallskip
+      \scriptsize
+      \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        Wyrażenie & Rozm. & \texttt{predict} & Przysp. \\
+        \midrule
+        \texttt{spring\_5} & 5 & 5{,}22 ms & \textbf{6{,}88$\times$} \\
+        \texttt{oscillator\_8} & 8 & 32{,}39 ms & \textbf{2{,}04$\times$} \\
+        \texttt{poly\_15} & 18 & 61{,}76 ms & \textbf{2{,}00$\times$} \\
+        \texttt{deep\_19} & 18 & 47{,}48 ms & \textbf{2{,}26$\times$} \\
+        \bottomrule
+      \end{tabular}\par\medskip
+      {\scriptsize Jednorazowa kompilacja drzewa do instrukcji postfiksowych eliminuje wyszukiwanie nazw operatorów i zmiennych w każdym wierszu.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------------- 10d
+\begin{frame}{Etap 07.12: Porównanie 36 uruchomień C++23 vs PySR (budżet 90 s)}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \scriptsize
+      \begin{tabular}{@{}llccc@{}}
+        \toprule
+        Zależność & Wariant & C++23 (złoż.) & PySR (złoż.) & Test MSE (C++ / PySR) \\
+        \midrule
+        Sprężyna & czysty & 3/3 (5) & 3/3 (5) & $0$ / $0$ \\
+        Sprężyna & szum & 3/3 (5) & 3/3 (5--7) & $1{,}09\cdot 10^{-3}$ / $1{,}09\cdot 10^{-3}$ \\
+        Rzut & czysty & 3/3 (7) & 3/3 (9) & $1{,}62\cdot 10^{-30}$ / $0$ \\
+        Rzut & szum & 3/3 (7) & 3/3 (9) & $1{,}95\cdot 10^{-3}$ / $1{,}97\cdot 10^{-3}$ \\
+        Oscylator & czysty & 3/3 (8) & 3/3 (8--12) & $\le 1{,}5\cdot 10^{-29}$ / $\le 8{,}6\cdot 10^{-27}$ \\
+        Oscylator & szum & 3/3 (8) & 3/3 (8--18) & $1{,}09\cdot 10^{-4}$ / $1{,}10$--$1{,}15\cdot 10^{-4}$ \\
+        \bottomrule
+      \end{tabular}\par\medskip
+      {\scriptsize\color{aghmuted}Warunki: 1 wątek CPU, Float64, 1 populacja, \texttt{max\_size=20}, \texttt{max\_depth=8}, ziarna 0--2.}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \textbf{Wnioski z porównania:}
+      \begin{itemize}\footnotesize
+        \item \textbf{18/18 odtworzeń} w obu silnikach przy budżecie 90\,s.
+        \item \textbf{Czas startu i JIT:} \texttt{0\,s} w C++23 vs \textbf{44{,}6\,s} w PySR (7{,}74\,s import + 36{,}85\,s rozgrzewka JIT).
+        \item \textbf{Złożoność:} tolerancja 5\% w C++ utrzymuje minimalny rozmiar (5, 7, 8) i mniejsze przeuczenie na szumie.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
 % ---------------------------------------------------------------------------- 11
-\begin{frame}{Testy automatyczne i dalsze prace}
+\begin{frame}{Testy automatyczne i pakiet końcowy (14.12)}
   \begin{columns}[T]
     \begin{column}{0.52\textwidth}
-      \textbf{Weryfikacja (\texttt{ctest} --- 7 celów, 0 ostrzeżeń):}
+      \textbf{Weryfikacja (3 zestawy testów, 0 ostrzeżeń):}
       \begin{itemize}\footnotesize
         \item \texttt{sr\_tests} --- CSV, dane fizyczne, drzewa, własne operatory i straty
-        \item \texttt{sr\_search\_tests} --- edycja preorder, \texttt{pow} i przypadki brzegowe, każda reguła ograniczeń \textbf{na granicy i krok za nią}, 27 błędnych konfiguracji, własności wariacji (10 ziaren), \texttt{optimize\_constants}, determinizm, \texttt{SearchObserver}, własne funkcje w wyszukiwaniu
-        \item przechodzi w Debug, Release i pod ASan + UBSan
+        \item \texttt{sr\_search\_tests} --- edycja preorder, \texttt{pow}, ograniczenia, własności wariacji (10 ziaren), \texttt{optimize\_constants}, determinizm, \texttt{SearchObserver}
+        \item \texttt{sr\_template\_tests} --- parser wyrażeń, \texttt{ExpressionTemplate}, budżety poddrzewa i lista zmiennych
       \end{itemize}
     \end{column}
     \begin{column}{0.45\textwidth}
-      \textbf{Następne etapy harmonogramu:}
+      \textbf{Zawartość pakietu końcowego:}
       \begin{itemize}\footnotesize
-        \item \textbf{30.11:} stały szablon wyrażenia z jednym uczonym poddrzewem, jawne listy zmiennych, narzędzie pomiarowe, zamrożenie konfiguracji
-        \item \textbf{07.12:} 36 uruchomień porównawczych C++ vs PySR (90 s, 1 wątek) + mikropomiar
-        \item \textbf{14.12:} końcowy raport LaTeX + instrukcja odtworzenia
-        \item \textbf{21.12:} prezentacja końcowa i oddanie
+        \item Kod biblioteki C++23 i 7 programów (\texttt{sr\_example}, \texttt{sr\_generate}, \texttt{sr\_custom}, \texttt{sr\_constraints}, \texttt{sr\_template}, \texttt{sr\_benchmark}, \texttt{sr\_search})
+        \item Skrypty PySR i porównania (\texttt{baseline/})
+        \item Wizualizatory offline: \texttt{visualizer.html}, \texttt{pipeline.html}, \texttt{comparison.html}
+        \item Raport końcowy LaTeX (\texttt{report/report.tex})
       \end{itemize}
     \end{column}
   \end{columns}
