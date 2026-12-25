@@ -31,11 +31,12 @@ Szczegółowy opis kodu i decyzji projektowych (po angielsku):
 | `apps/common/cli.*` | Wspólne parsowanie argumentów i obsługa błędów wszystkich programów |
 | `apps/search/` | `sr_search`: `main.cpp` (przebieg), `recorder.*` (`progress.csv`, ślad JSON), `report.*` (wydruk, `result.json`) |
 | `apps/benchmark/main.cpp` | `sr_benchmark` z poleceniami `plan`, `search`, `eval`, `compare` |
+| `apps/microbenchmark.cpp` | `sr_microbenchmark`: czas `evaluate()` i `predict()` dla czterech wzorów |
 | `apps/generate_data.cpp`, `example.cpp`, `custom_functions.cpp`, `constraints.cpp`, `template.cpp` | `sr_generate` i programy przykładowe |
-| `tests/` | `test_sr.cpp` (dane, wyrażenia, funkcje), `test_search.cpp` (wyszukiwanie i jego części) |
+| `tests/` | `test_sr.cpp` (dane, wyrażenia, funkcje), `test_search.cpp` (wyszukiwanie i jego części), `test_template.cpp` (parser wyrażeń, szablon, lista zmiennych) |
 | `scripts/` | `run_benchmark.sh`, `run_extended.sh` (porównania), `check_clean_build.sh` |
 | `results/` | Plany, `environment.txt`, `runs.csv`, `summary.md` (v2; wersja 1 w `results/v1/`); surowe pliki lokalnie |
-| `baseline/` | Wyłącznie adapter do uruchamiania PySR i przypięte zależności Pythona |
+| `baseline/` | Adapter PySR `run_pysr.py`, samodzielne porównanie `run_benchmark.py` i przypięte zależności Pythona |
 | `presentation/`, `report/`, `docs/` | Slajdy i wizualizacje, raport LaTeX z generowanymi tabelami, dokumentacja i harmonogram |
 
 ## Przepływ danych
@@ -78,6 +79,7 @@ build/sr_example artifacts/data/spring_clean_test.csv
 build/sr_custom artifacts/data/projectile_noisy_test.csv
 build/sr_constraints
 build/sr_template
+build/sr_microbenchmark --rows 2048 --repeats 200 --output artifacts/benchmark/microbenchmark.csv
 build/sr_search
 build/sr_search artifacts/data/projectile_clean_{train,validation,test}.csv --iterations 200 --population 100 --output artifacts/search/projectile
 ```
@@ -112,7 +114,8 @@ i oblicza cały `Dataset`; `mean_loss` uśrednia nieujemną stratę punktową.
 `size` liczy każdy węzeł jako 1, a `depth` przyjmuje głębokość liścia równą 1.
 Kod użycia znajduje się w `apps/example.cpp` (operatory standardowe) i
 `apps/custom_functions.cpp` (własne `cosh`, `hypot` i strata Huber, również w
-wyszukiwaniu); parser tekstowych wzorów nie jest potrzebny. `to_string` służy do wyświetlania, nie serializacji modelu.
+wyszukiwaniu). `to_string` zapisuje wzór w notacji prefiksowej, a `parse_expression` odtwarza z niego
+identyczne drzewo, np. `parse_expression("+(*(2.5, x), 0.75)")`.
 
 `to_tree()` zwraca tekstowe drzewo z typami węzłów i gałęziami ASCII. Nie wymaga
 rejestru funkcji ani danych i nie wykonuje obliczeń. Przykład `build/sr_example`

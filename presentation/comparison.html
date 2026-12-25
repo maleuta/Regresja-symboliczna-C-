@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podsumowanie projektu — C++23 vs PySR, mikropomiar i szablony</title>
+<style>
+  :root {
+    --agh-red: #A71930;
+    --agh-green: #00693E;
+    --ink: #1E1E1E;
+    --muted: #555555;
+    --border: #DDDDDD;
+    --bg: #F8F8F8;
+    --card: #FFFFFF;
+    --wash-r: #F7ECEE;
+    --wash-g: #EAF3EE;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    color: var(--ink); background: var(--bg); line-height: 1.45;
+  }
+  header {
+    background: var(--card); border-bottom: 3px solid var(--agh-red);
+    padding: 16px 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  header .sub { color: var(--muted); font-size: 0.9rem; }
+  nav { display: flex; gap: 8px; flex-wrap: wrap; }
+  nav a {
+    text-decoration: none; color: var(--ink); border: 1px solid var(--border);
+    padding: 6px 12px; border-radius: 6px; font-size: 0.85rem; background: var(--bg);
+  }
+  nav a.active { background: var(--agh-red); color: #fff; border-color: var(--agh-red); }
+  main { max-width: 1240px; margin: 20px auto; padding: 0 18px 40px; display: grid; gap: 20px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;
+    border-top: 3px solid var(--agh-green);
+  }
+  .kpi.red { border-top-color: var(--agh-red); }
+  .kpi .label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .kpi .val { font-size: 1.5rem; font-weight: 700; margin: 4px 0 2px; }
+  .kpi .note { font-size: 0.82rem; color: var(--muted); }
+  section.card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px;
+  }
+  h2 { margin: 0 0 12px; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }
+  select {
+    padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; font-size: 0.9rem;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { background: var(--bg); font-weight: 600; position: sticky; top: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+  }
+  .b-cpp { background: var(--wash-g); color: var(--agh-green); }
+  .b-pysr { background: var(--wash-r); color: var(--agh-red); }
+  code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.82rem; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .tmpl-box { border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #fcfcfc; }
+  .tmpl-struct { font-family: ui-monospace, monospace; background: var(--bg); padding: 8px 10px; border-radius: 6px; margin: 8px 0; }
+  .hl-fixed { color: var(--agh-red); font-weight: 700; }
+  .hl-learn { color: var(--agh-green); font-weight: 700; }
+  .bar-row { display: grid; grid-template-columns: 120px 1fr 90px; gap: 10px; align-items: center; margin: 8px 0; font-size: 0.86rem; }
+  .bar-track { background: var(--bg); border-radius: 4px; height: 22px; position: relative; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; border-radius: 3px; }
+  .bar-eval { background: rgba(167, 25, 48, 0.75); }
+  .bar-pred { background: rgba(0, 105, 62, 0.85); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Regresja symboliczna w C++23 — pakiet końcowy (14.12.2026)</h1>
+    <div class="sub">36 uruchomień porównawczych C++23 vs PySR (budżet 90 s, 1 wątek), mikropomiar i szablony wyrażeń</div>
+  </div>
+  <nav>
+    <a href="visualizer.html">Przebieg ewolucji</a>
+    <a href="pipeline.html">Mapa krok po kroku</a>
+    <a href="comparison.html" class="active">Porównanie i szablony</a>
+  </nav>
+</header>
+
+<main>
+  <div class="kpis">
+    <div class="kpi">
+      <div class="label">Odtworzenia C++23</div>
+      <div class="val">18 / 18</div>
+      <div class="note">Złożoność minimalna (5, 7, 8) dla wszystkich ziaren</div>
+    </div>
+    <div class="kpi red">
+      <div class="label">Odtworzenia PySR</div>
+      <div class="val">18 / 18</div>
+      <div class="note">Złożoność 5–18 (brak tolerancji wyboru w adapterze)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Start i JIT (C++23 vs PySR)</div>
+      <div class="val">0 s vs 44,6 s</div>
+      <div class="note">PySR: 7,74 s import + 33,95 s + 2,90 s rozgrzewki JIT</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Kompilacja wyrażeń</div>
+      <div class="val">2,0–6,9×</div>
+      <div class="note">Przyspieszenie <code>predict()</code> nad rekurencyjnym <code>evaluate()</code></div>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2>1. Szablony wyrażeń i lista dozwolonych zmiennych (Etap 30.11)</h2>
+    <div class="grid-2">
+      <div class="tmpl-box">
+        <strong>Rzut pionowy:</strong> <code>h(t, v0) = v0*t + f(t)</code>
+        <div class="tmpl-struct"><span class="hl-fixed">+(*(v0, t),</span> <span class="hl-learn">f</span><span class="hl-fixed">)</span> &nbsp;|&nbsp; zmienne poddrzewa: <code>&#123;t&#125;</code></div>
+        <div style="font-size:0.86rem;color:var(--muted);">
+          Struktura zewnętrzna pozostaje stała (<code>v0*t</code>); wyszukiwanie uczy wyłącznie człon grawitacji zależny od <code>t</code>.
+          Wybrany wzór (<code>sr_template</code>): <code>+(*(v0, t), *(t, /(t, -0.203874)))</code>, walidacyjne MSE = <code>3.02e-31</code> (67/67 osobników zachowuje szablon).
+        </div>
+      </div>
+      <div class="tmpl-box">
+        <strong>Oscylator:</strong> <code>x(t) = 1.5*cos(f(t))</code>
+        <div class="tmpl-struct"><span class="hl-fixed">*(1.5, cos(</span><span class="hl-learn">f</span><span class="hl-fixed">))</span> &nbsp;|&nbsp; limit argumentu <code>cos</code>: &le; 7 węzłów</div>
+        <div style="font-size:0.86rem;color:var(--muted);">
+          Stała zewnętrzna <code>1.5</code> nie jest optymalizowana; <code>subtree_constraints()</code> ogranicza poddrzewo <code>f</code> do 7 węzłów.
+          Wybrany wzór (<code>sr_template</code>): <code>*(1.5, cos(+(t, +(t, 0.3))))</code>, walidacyjne MSE = <code>1.55e-32</code> (67/67 osobników zachowuje szablon).
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Mikrobenchmark obliczania wyrażeń (2048 wierszy &times; 200 powtórzeń, GCC 15.2 -O2)</h2>
+    <div id="micro-bars"></div>
+  </section>
+
+  <section class="card">
+    <h2>3. Wyniki 36 uruchomień porównawczych C++23 vs PySR (budżet 90 s, 1 wątek)</h2>
+    <div class="controls">
+      <label>Silnik:
+        <select id="f-engine">
+          <option value="all">Wszystkie (36)</option>
+          <option value="sr-cpp">sr-cpp (18)</option>
+          <option value="pysr">pysr (18)</option>
+        </select>
+      </label>
+      <label>Zależność:
+        <select id="f-problem">
+          <option value="all">Wszystkie</option>
+          <option value="spring">spring</option>
+          <option value="projectile">projectile</option>
+          <option value="oscillator">oscillator</option>
+        </select>
+      </label>
+      <label>Wariant:
+        <select id="f-variant">
+          <option value="all">Wszystkie</option>
+          <option value="clean">clean</option>
+          <option value="noisy">noisy</option>
+        </select>
+      </label>
+      <span id="row-count" style="color:var(--muted);font-size:0.86rem;"></span>
+    </div>
+    <div style="overflow-x:auto; max-height: 520px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Silnik</th><th>Problem</th><th>Wariant</th><th class="num">Ziarno</th>
+            <th class="num">Czas [s]</th><th class="num">Złoż.</th>
+            <th class="num">Val MSE</th><th class="num">Test MSE</th><th>Wybrany wzór</th>
+          </tr>
+        </thead>
+        <tbody id="runs-body"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const RUNS = [{"engine": "sr-cpp", "problem": "spring", "variant": "clean", "seed": 0, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 5, "validation_loss": 0, "test_loss": 0, "equation": "+(*(2.5, x), 0.75)"}, {"engine": "sr-cpp", "problem": "spring", "variant": "clean", "seed": 1, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 5, "validation_loss": 0, "test_loss": 0, "equation": "-(*(2.5, x), -0.75)"}, {"engine": "sr-cpp", "problem": "spring", "variant": "clean", "seed": 2, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 5, "validation_loss": 0, "test_loss": 0, "equation": "+(0.75, *(2.5, x))"}, {"engine": "sr-cpp", "problem": "spring", "variant": "noisy", "seed": 0, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 5, "validation_loss": 0.000888103350243793, "test_loss": 0.0010874740389941926, "equation": "-(0.75112640902007799, *(x, -2.500343414330787))"}, {"engine": "sr-cpp", "problem": "spring", "variant": "noisy", "seed": 1, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 5, "validation_loss": 0.0008881033501067467, "test_loss": 0.0010874740392325627, "equation": "*(+(0.30040929767490476, x), 2.500343414356081)"}, {"engine": "sr-cpp", "problem": "spring", "variant": "noisy", "seed": 2, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 5, "validation_loss": 0.0008881033502625606, "test_loss": 0.0010874740396423458, "equation": "+(*(2.5003434142938197, x), 0.75112640910399664)"}, {"engine": "sr-cpp", "problem": "projectile", "variant": "clean", "seed": 0, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 7, "validation_loss": 1.695311870609017e-30, "test_loss": 1.6210191230042795e-30, "equation": "*(t, +(*(-4.9050000000000002, t), v0))"}, {"engine": "sr-cpp", "problem": "projectile", "variant": "clean", "seed": 1, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 7, "validation_loss": 1.695311870609017e-30, "test_loss": 1.6210191230042795e-30, "equation": "*(t, -(v0, *(t, 4.9050000000000002)))"}, {"engine": "sr-cpp", "problem": "projectile", "variant": "clean", "seed": 2, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 7, "validation_loss": 1.695311870609017e-30, "test_loss": 1.6210191230042795e-30, "equation": "*(-(v0, *(t, 4.9050000000000002)), t)"}, {"engine": "sr-cpp", "problem": "projectile", "variant": "noisy", "seed": 0, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 7, "validation_loss": 0.0018735196959135472, "test_loss": 0.0019487124973393342, "equation": "*(t, +(*(t, -4.9047198464913535), v0))"}, {"engine": "sr-cpp", "problem": "projectile", "variant": "noisy", "seed": 1, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 7, "validation_loss": 0.0018735196959046734, "test_loss": 0.0019487124973302948, "equation": "*(t, +(v0, *(t, -4.90471984649069)))"}, {"engine": "sr-cpp", "problem": "projectile", "variant": "noisy", "seed": 2, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 7, "validation_loss": 0.0018735196958991477, "test_loss": 0.0019487124973246624, "equation": "*(+(/(t, -0.20388524345902873), v0), t)"}, {"engine": "sr-cpp", "problem": "oscillator", "variant": "clean", "seed": 0, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 8, "validation_loss": 1.1420764570216306e-31, "test_loss": 2.161856362574673e-32, "equation": "*(cos(+(t, +(0.29999999999999999, t))), 1.5)"}, {"engine": "sr-cpp", "problem": "oscillator", "variant": "clean", "seed": 1, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 8, "validation_loss": 1.541875439388851e-29, "test_loss": 1.51984256686495e-29, "equation": "*(cos(+(0.29999999999999638, +(t, t))), 1.4999999999999991)"}, {"engine": "sr-cpp", "problem": "oscillator", "variant": "clean", "seed": 2, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 8, "validation_loss": 0, "test_loss": 0, "equation": "*(cos(-(+(t, t), -0.29999999999999999)), 1.5)"}, {"engine": "sr-cpp", "problem": "oscillator", "variant": "noisy", "seed": 0, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 8, "validation_loss": 9.043331137442396e-05, "test_loss": 0.0001094258032608317, "equation": "*(cos(+(t, +(t, 6.5823377076519005))), 1.4989329752483578)"}, {"engine": "sr-cpp", "problem": "oscillator", "variant": "noisy", "seed": 1, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 8, "validation_loss": 9.043331076179776e-05, "test_loss": 0.00010942580172757679, "equation": "*(cos(+(+(0.29915240076742788, t), t)), 1.4989329753270815)"}, {"engine": "sr-cpp", "problem": "oscillator", "variant": "noisy", "seed": 2, "status": "ok", "startup_s": 0.0, "warmup_s": 0.0, "search_s": 90.0, "complexity": 8, "validation_loss": 9.043331098706326e-05, "test_loss": 0.00010942580224297265, "equation": "*(-1.4989329752885399, cos(+(-(t, -3.4407450542599491), t)))"}, {"engine": "pysr", "problem": "spring", "variant": "clean", "seed": 0, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.55, "complexity": 5, "validation_loss": 0.0, "test_loss": 0.0, "equation": "(x * 2.5) + 0.75"}, {"engine": "pysr", "problem": "spring", "variant": "clean", "seed": 1, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.06, "complexity": 5, "validation_loss": 0.0, "test_loss": 0.0, "equation": "(x * 2.5) + 0.75"}, {"engine": "pysr", "problem": "spring", "variant": "clean", "seed": 2, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.07, "complexity": 5, "validation_loss": 0.0, "test_loss": 0.0, "equation": "(x * 2.5) + 0.75"}, {"engine": "pysr", "problem": "spring", "variant": "noisy", "seed": 0, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.05, "complexity": 5, "validation_loss": 0.0008881033501481285, "test_loss": 0.0010874740396303157, "equation": "(x * 2.5003434143253265) + 0.7511264091038998"}, {"engine": "pysr", "problem": "spring", "variant": "noisy", "seed": 1, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.08, "complexity": 7, "validation_loss": 0.0008881033501482383, "test_loss": 0.0010874740396209278, "equation": "((x * 3.5003434143257595) + 0.7511264091026795) - x"}, {"engine": "pysr", "problem": "spring", "variant": "noisy", "seed": 2, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.05, "complexity": 7, "validation_loss": 0.0008881033501278833, "test_loss": 0.0010874740396178335, "equation": "((x * 3.50034341433141) - x) + 0.7511264091025383"}, {"engine": "pysr", "problem": "projectile", "variant": "clean", "seed": 0, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.04, "complexity": 9, "validation_loss": 0.0, "test_loss": 0.0, "equation": "(v0 * t) - ((t * 4.905) * t)"}, {"engine": "pysr", "problem": "projectile", "variant": "clean", "seed": 1, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.04, "complexity": 9, "validation_loss": 0.0, "test_loss": 0.0, "equation": "(t * v0) - (t * (t * 4.905))"}, {"engine": "pysr", "problem": "projectile", "variant": "clean", "seed": 2, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.05, "complexity": 9, "validation_loss": 0.0, "test_loss": 0.0, "equation": "(t * v0) + (t * (t * -4.905))"}, {"engine": "pysr", "problem": "projectile", "variant": "noisy", "seed": 0, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.06, "complexity": 9, "validation_loss": 0.0018682918533409068, "test_loss": 0.0019660433068955496, "equation": "(t * (v0 + (t * -4.902916536046782))) - 0.00424908589395212"}, {"engine": "pysr", "problem": "projectile", "variant": "noisy", "seed": 1, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.06, "complexity": 9, "validation_loss": 0.0018682918544704968, "test_loss": 0.001966043306179501, "equation": "(t * (v0 + (t * -4.902916536307133))) - 0.004249085530768859"}, {"engine": "pysr", "problem": "projectile", "variant": "noisy", "seed": 2, "status": "ok", "startup_s": 7.74, "warmup_s": 33.95, "search_s": 90.08, "complexity": 9, "validation_loss": 0.0018682918544846373, "test_loss": 0.0019660433062089547, "equation": "(t * (v0 + (t * -4.902916536306802))) + -0.004249085533614916"}, {"engine": "pysr", "problem": "oscillator", "variant": "clean", "seed": 0, "status": "ok", "startup_s": 7.74, "warmup_s": 2.9, "search_s": 90.47, "complexity": 8, "validation_loss": 2.7022575293129305e-27, "test_loss": 2.913781596183525e-27, "equation": "cos((t + t) + 0.30000000000001453) * 1.5000000000000757"}, {"engine": "pysr", "problem": "oscillator", "variant": "clean", "seed": 1, "status": "ok", "startup_s": 7.74, "warmup_s": 2.9, "search_s": 90.07, "complexity": 12, "validation_loss": 8.301709674084166e-28, "test_loss": 7.69156731770385e-28, "equation": "cos(((t * (-0.2999999999999779 / t)) - t) - t) * 1.5000000000000187"}, {"engine": "pysr", "problem": "oscillator", "variant": "clean", "seed": 2, "status": "ok", "startup_s": 7.74, "warmup_s": 2.9, "search_s": 90.05, "complexity": 8, "validation_loss": 9.194467726868885e-27, "test_loss": 8.554666186168692e-27, "equation": "cos(t + (t + 0.2999999999999324)) * 1.5000000000000773"}, {"engine": "pysr", "problem": "oscillator", "variant": "noisy", "seed": 0, "status": "ok", "startup_s": 7.74, "warmup_s": 2.9, "search_s": 90.07, "complexity": 18, "validation_loss": 8.997350839628753e-05, "test_loss": 0.00011490179502925462, "equation": "((7.048472004955469e-5 / ((0.6171344119821166 - t) * (t + -0.2948439484297694))) + 1.4990337178711672) * cos(t + (t - -0.29938611207504867))"}, {"engine": "pysr", "problem": "oscillator", "variant": "noisy", "seed": 1, "status": "ok", "startup_s": 7.74, "warmup_s": 2.9, "search_s": 90.07, "complexity": 14, "validation_loss": 9.014202855905262e-05, "test_loss": 0.00011517069789420455, "equation": "(cos((t * 2.000396357909262) + 0.2983604188011356) / 0.6670990952864148) - (-0.00010083489720147646 / (t + -0.2928302782600541))"}, {"engine": "pysr", "problem": "oscillator", "variant": "noisy", "seed": 2, "status": "ok", "startup_s": 7.74, "warmup_s": 2.9, "search_s": 90.06, "complexity": 8, "validation_loss": 9.03868899906381e-05, "test_loss": 0.00011004073456415787, "equation": "cos((t + -4.562301660151767) * -2.0004144336759015) * -1.498914278126365"}];
+const MICRO = [{"expression": "spring_5", "size": 5, "rows": 2048, "repeats": 200, "evaluate_ms": 35.9179, "predict_ms": 5.2232, "eval_ns_per_row": 87.6901855, "pred_ns_per_row": 12.7519531, "speedup": 6.87660821}, {"expression": "oscillator_8", "size": 8, "rows": 2048, "repeats": 200, "evaluate_ms": 66.0448, "predict_ms": 32.3887, "eval_ns_per_row": 161.242187, "pred_ns_per_row": 79.0739746, "speedup": 2.03913093}, {"expression": "poly_15", "size": 18, "rows": 2048, "repeats": 200, "evaluate_ms": 123.8249, "predict_ms": 61.7625, "eval_ns_per_row": 302.306885, "pred_ns_per_row": 150.787354, "speedup": 2.0048557}, {"expression": "deep_19", "size": 18, "rows": 2048, "repeats": 200, "evaluate_ms": 107.1099, "predict_ms": 47.4755, "eval_ns_per_row": 261.498779, "pred_ns_per_row": 115.906982, "speedup": 2.25610894}];
+
+function renderMicro() {
+  const maxNs = Math.max(...MICRO.map(m => m.eval_ns_per_row));
+  const container = document.getElementById("micro-bars");
+  container.innerHTML = MICRO.map(m => `
+    <div style="margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;font-size:0.88rem;">
+        <strong><code>${m.expression}</code> (rozmiar ${m.size})</strong>
+        <span style="color:var(--agh-green);font-weight:700;">przyspieszenie ${m.speedup.toFixed(2)}×</span>
+      </div>
+      <div class="bar-row">
+        <span><code>evaluate()</code></span>
+        <div class="bar-track"><div class="bar-fill bar-eval" style="width:${(m.eval_ns_per_row / maxNs * 100).toFixed(1)}%"></div></div>
+        <span style="text-align:right;">${m.eval_ns_per_row.toFixed(1)} ns/w</span>
+      </div>
+      <div class="bar-row">
+        <span><code>predict()</code></span>
+        <div class="bar-track"><div class="bar-fill bar-pred" style="width:${(m.pred_ns_per_row / maxNs * 100).toFixed(1)}%"></div></div>
+        <span style="text-align:right;">${m.pred_ns_per_row.toFixed(1)} ns/w</span>
+      </div>
+    </div>
+  `).join("");
+}
+
+function fmtLoss(v) {
+  if (v === null || v === undefined) return "—";
+  if (v === 0) return "0";
+  return v < 1e-3 || v >= 1e3 ? v.toExponential(3) : v.toPrecision(4);
+}
+
+function renderRuns() {
+  const eng = document.getElementById("f-engine").value;
+  const prob = document.getElementById("f-problem").value;
+  const vari = document.getElementById("f-variant").value;
+  const filtered = RUNS.filter(r =>
+    (eng === "all" || r.engine === eng) &&
+    (prob === "all" || r.problem === prob) &&
+    (vari === "all" || r.variant === vari)
+  );
+  document.getElementById("row-count").textContent = `Wyświetlono ${filtered.length} z ${RUNS.length} uruchomień`;
+  document.getElementById("runs-body").innerHTML = filtered.map(r => `
+    <tr>
+      <td><span class="badge ${r.engine === "sr-cpp" ? "b-cpp" : "b-pysr"}">${r.engine}</span></td>
+      <td>${r.problem}</td>
+      <td>${r.variant}</td>
+      <td class="num">${r.seed}</td>
+      <td class="num">${r.search_s.toFixed(2)}</td>
+      <td class="num">${r.complexity}</td>
+      <td class="num">${fmtLoss(r.validation_loss)}</td>
+      <td class="num">${fmtLoss(r.test_loss)}</td>
+      <td><code>${r.equation}</code></td>
+    </tr>
+  `).join("");
+}
+
+["f-engine", "f-problem", "f-variant"].forEach(id => document.getElementById(id).addEventListener("change", renderRuns));
+renderMicro();
+renderRuns();
+</script>
+</body>
+</html>

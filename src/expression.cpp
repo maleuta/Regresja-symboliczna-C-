@@ -265,6 +265,84 @@ std::string Expression::to_tree() const {
     return output.str();
 }
 
+namespace {
+
+class Parser {
+public:
+    explicit Parser(std::string_view text) : text_(text) {}
+
+    Expression parse() {
+        Expression result = expression();
+        skip_space();
+        if (position_ != text_.size()) fail("unexpected text after the expression");
+        return result;
+    }
+
+private:
+    static bool delimiter(char c) {
+        return c == '(' || c == ')' || c == ',' || c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+    static bool digit(char c) { return c >= '0' && c <= '9'; }
+
+    [[noreturn]] void fail(const std::string& message) const {
+        throw std::invalid_argument("Cannot parse expression at position " + std::to_string(position_) + ": " +
+                                    message);
+    }
+    void skip_space() {
+        while (position_ < text_.size() && delimiter(text_[position_]) && text_[position_] != '(' &&
+               text_[position_] != ')' && text_[position_] != ',') {
+            ++position_;
+        }
+    }
+    bool next_is(char c) {
+        skip_space();
+        return position_ < text_.size() && text_[position_] == c;
+    }
+    void expect(char c) {
+        if (!next_is(c)) fail(std::string("expected '") + c + "'");
+        ++position_;
+    }
+
+    Expression expression() {
+        skip_space();
+        const std::size_t start = position_;
+        while (position_ < text_.size() && !delimiter(text_[position_])) ++position_;
+        const std::string token(text_.substr(start, position_ - start));
+        if (token.empty()) fail("expected a constant, variable or operator");
+        if (next_is('(')) {
+            ++position_;
+            std::vector<Expression> arguments{expression()};
+            while (next_is(',')) {
+                ++position_;
+                arguments.push_back(expression());
+            }
+            expect(')');
+            if (arguments.size() == 1) return Expression::unary(token, std::move(arguments[0]));
+            if (arguments.size() == 2) {
+                return Expression::binary(token, std::move(arguments[0]), std::move(arguments[1]));
+            }
+            fail("operator " + token + " must have one or two arguments");
+        }
+        const bool signed_number = (token[0] == '-' || token[0] == '+') && token.size() > 1 &&
+                                   (digit(token[1]) || token[1] == '.');
+        if (digit(token[0]) || token[0] == '.' || signed_number) {
+            std::istringstream input(token);
+            input.imbue(std::locale::classic());
+            double value = 0;
+            if (!(input >> value) || !input.eof() || !std::isfinite(value)) fail("invalid number " + token);
+            return Expression::constant(value);
+        }
+        return Expression::variable(token);
+    }
+
+    std::string_view text_;
+    std::size_t position_ = 0;
+};
+
+} // namespace
+
+Expression parse_expression(std::string_view text) { return Parser(text).parse(); }
+
 double evaluate(const Expression& expression, const FunctionRegistry& functions,
                 std::span<const std::string> names, std::span<const double> values) {
     if (names.size() != values.size()) throw std::invalid_argument("Variable/value count mismatch");

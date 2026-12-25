@@ -255,7 +255,9 @@ jest liczona dla pełnego wzoru, a wyniki (front Pareta, populacja, wybrany mode
 zawierają pełne wzory; metoda \texttt{match} odzyskuje z nich poddrzewo.
 Zmienna zastępcza może wystąpić wielokrotnie i oznacza wtedy to samo poddrzewo.
 Szablon bez zmiennej zastępczej, z nieznaną zmienną lub niezarejestrowanym
-operatorem jest odrzucany przed startem.
+operatorem jest odrzucany przed startem. Szablon można zapisać tekstowo:
+funkcja \texttt{parse\_expression} odtwarza drzewo z zapisu prefiksowego
+\texttt{to\_string()}, np.\ \texttt{+(*(v0, t), f)}.
 
 \subsection{Narzędzie pomiarowe}
 Program \texttt{sr\_benchmark} zapisuje zamrożoną listę uruchomień
@@ -271,7 +273,7 @@ Testy obejmują: odczyt i zapis CSV, generowanie danych, wartości wzorcowe
 wyrażeń, własne funkcje i straty, edycję drzew, przypadki graniczne
 operatora \texttt{pow} (w tym $(-8)^{1/3}$, $0^{-1}$ i przepełnienie), każdą regułę
 ograniczeń dokładnie na granicy i jeden krok za nią, 27 niepoprawnych
-konfiguracji, optymalizację stałych, przebieg wyszukiwania oraz szablon. Test
+konfiguracji, optymalizację stałych, przebieg wyszukiwania, parser wyrażeń oraz szablon. Test
 własności dla 10 ziaren sprawdza, że wszystkie wygenerowane drzewa i wszyscy
 potomkowie 4000 kroków wariacji są poprawne strukturalnie i dopuszczalni,
 a część surowych propozycji narusza limity, co potwierdza, że są one aktywne.
@@ -280,7 +282,7 @@ zatrzymania, kształt frontu Pareta, dopuszczalność populacji końcowej oraz
 odtworzenie wzoru sprężyny o złożoności 5 z testowym MSE poniżej $10^{-20}$
 na nowych danych. Test szablonu sprawdza, że obserwator widzi wyłącznie zmiany
 poddrzewa bez niedozwolonej zmiennej $v_0$, a każdy wynik zachowuje strukturę
-zewnętrzną. CTest uruchamia dwa programy testowe, sześć programów przykładowych
+zewnętrzną. CTest uruchamia trzy programy testowe, siedem programów przykładowych
 oraz cały potok pomiarowy z budżetem 0,05\,s. Skrypt
 \texttt{check\_clean\_build.sh} buduje i testuje zatwierdzoną wersję
 w czystym katalogu. Kod kompiluje się bez ostrzeżeń przy \texttt{-Wall},

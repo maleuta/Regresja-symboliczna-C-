@@ -56,10 +56,12 @@ apps/example.cpp            sr_example            evaluate a given spring formul
 apps/custom_functions.cpp   sr_custom             custom cosh/hypot/Huber, also inside the search
 apps/constraints.cpp        sr_constraints        rule checks + constrained search demo
 apps/template.cpp           sr_template           fixed template with one learned subtree
+apps/microbenchmark.cpp     sr_microbenchmark     evaluate() vs predict() on four formulas
 apps/search/                sr_search             main.cpp (pipeline), recorder.* (progress, trace), report.*
 apps/benchmark/main.cpp     sr_benchmark          plan | search | eval | compare, all logic in sr_benchmark_tools
 tests/test_sr.cpp           sr_tests              CSV, data, expression, custom function, loss
 tests/test_search.cpp       sr_search_tests       editing, pow, constraints, variation, optimizer, search, template
+tests/test_template.cpp     sr_template_tests     parser, template validation and search, allowed variables
 tests/test_util.hpp                               check / near / throws helpers
 scripts/                                          run_benchmark.sh, run_extended.sh, check_clean_build.sh
 scripts/profile/                                  profile.sh (perf → folded stacks), fold.py, throughput.sh
@@ -67,6 +69,8 @@ scripts/plots/make_figures.py                     matplotlib figures shared by t
 results/                                          benchmark/ and extended/: v4 (current); v1/, v2/, v3/: older
                                                   iterations; profile/: perf stacks and throughput.csv
 baseline/run_pysr.py                              PySR pilot and benchmark runs (Python is used only for PySR)
+baseline/run_benchmark.py                         standalone 36-run comparison (sr_search vs PySR with one population);
+                                                  not the source of the results in section 9
 presentation/                                     slides, visualizer, traces, speaker script (section 10)
 ```
 
@@ -127,6 +131,10 @@ Alternatives considered: a flat array (postfix) representation would be faster t
 copy and evaluate, but much harder to edit and to explain. Shared pointers would
 make copies cheap but bring aliasing. For trees of at most ~20 nodes, deep copies
 are cheap enough.
+
+**Text form.** `to_string()` writes prefix notation, and `parse_expression()` reads it back into
+an identical tree. A name followed by `(` is an operator with one or two arguments; malformed
+text throws `invalid_argument` with the position.
 
 ### 4.2 Preorder addressing and immutable edits
 
@@ -714,9 +722,9 @@ Admissible members and hall-of-fame entries: 69 of 69
 
 ## 8. Tests
 
-`ctest` runs 11 targets:
-- two test executables;
-- six programs, including `sr_template`;
+`ctest` runs 13 targets:
+- three test executables;
+- seven programs, including `sr_template` and `sr_microbenchmark`;
 - the benchmark pipeline end to end (`plan` → `search` → `compare`) with a 0.05 s
   budget. CTest fixtures order these steps after `generate_data`. The suite passes in
 Debug, in Release and with AddressSanitizer + UndefinedBehaviorSanitizer
