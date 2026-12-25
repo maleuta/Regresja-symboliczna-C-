@@ -2,12 +2,12 @@
 
 This document explains how the implementation works and why it is built this way.
 It is meant for the authors, the supervisor and anyone continuing the project. It
-complements the user-facing [README.md](README.md) (Polish), the schedule in
+complements the user-facing [README.md](../README.md) (Polish), the schedule in
 [SEMESTER_PLAN.md](SEMESTER_PLAN.md) and the article draft in
-[report/report.tex](report/report.tex). Code fragments are quoted from the sources;
+[report/report.tex](../report/report.tex). Code fragments are quoted from the sources;
 when they differ, the sources win.
 
-Last updated: 21.11.2026 (state for the 23.11 milestone and presentation).
+Last updated: 13.12.2026 (final package for the 14.12 milestone).
 
 ---
 
@@ -20,12 +20,16 @@ Last updated: 21.11.2026 (state for the 23.11 milestone and presentation).
 | 09.11 | Evolutionary search: initialization, tournament, mutation, crossover, configuration, stopping rules, saved best formula | done (implemented for 23.11) | `search.*`, `apps/search.cpp` |
 | 16.11 | MVP: coordinate-search constant optimization, best candidate per complexity, fit + predict, reproducible test | done (implemented for 23.11) | `optimize_constants`, hall of fame, `sr_search` |
 | 23.11 | Custom operators and loss without changing the search loop; size, depth, argument and exponent limits; boundary tests; search produces only admissible candidates; presentation with visualizer | done | `constraints.*`, `Variation`, `apps/custom_functions.cpp`, `apps/constraints.cpp`, `tests/test_search.cpp` |
-| 30.11 | Fixed template with one learned subtree; explicit variable lists; benchmarking tool; freeze | next | (`SearchOptions::variables` already exists) |
+| 30.11 | Fixed template with one learned subtree; explicit variable lists; benchmarking tool; freeze | done (implemented for 14.12) | `ExpressionTemplate`, `apps/template.cpp`, `apps/benchmark.cpp`, `baseline/run_pysr.py`, `results/benchmark/plan.csv` |
+| 07.12 | 36 comparison runs, evaluation microbenchmark, comparison table, results and discussion draft | done (implemented for 14.12) | `scripts/run_benchmark.sh`, `results/benchmark/`, section 9 |
+| 14.12 | Final LaTeX report with conclusions and reproduction guide; clean-directory build; demo check | done | `report/report.tex`, `scripts/check_clean_build.sh` |
 
 The 09.11 and 16.11 milestones were not implemented on time. The 23.11
 milestone depends on a working search loop, because it requires showing that
 custom operators are used and limits are respected *by the search*. So all three
-were implemented together.
+were implemented together. The same happened with 30.11 and 07.12: they were
+implemented together with the 14.12 final package, in that order (template →
+benchmark tool → frozen plan → 36 runs → report).
 
 ---
 
@@ -33,23 +37,48 @@ were implemented together.
 
 ```
 include/sr/dataset.hpp      src/dataset.cpp       Dataset, CSV read/write, validation
-include/sr/benchmarks.hpp   src/benchmarks.cpp    three physical laws, sampling, noise
-include/sr/expression.hpp   src/expression.cpp    Expression tree, FunctionRegistry, evaluate/predict/loss
+include/sr/operators.hpp    src/operators.cpp     enum class Operator / Loss: built-in names and arity
+include/sr/expression.hpp   src/expression.cpp    Expression tree, FunctionRegistry, evaluate, Evaluator, predict, loss
 include/sr/constraints.hpp  src/constraints.cpp   complexity limits and the violation() checker
-include/sr/search.hpp       src/search.cpp        options, Variation, constant optimizer, fit()
+include/sr/options.hpp      src/options.cpp       SearchOptions, Candidate, observer interface, validate()
+include/sr/variation.hpp    src/variation.cpp     random trees, mutations, crossover
+include/sr/optimize.hpp     src/optimize.cpp      constant optimization (BFGS, coordinate search)
+include/sr/simplify.hpp     src/simplify.cpp      constant folding and identities
+include/sr/expression_template.hpp  src/expression_template.cpp   fixed template with one learned subtree
+include/sr/search.hpp       src/search.cpp        evolution loop, hall of fame, model selection: fit()
+                            src/search_detail.hpp random and validation helpers shared by the search sources
+include/sr/problems.hpp     src/problems.cpp      physical laws, suites (main/extended), dataset writing
+include/sr/text.hpp         src/text.cpp          number parsing/formatting, JSON strings, CSV text tables
+include/sr/benchmark/*.hpp  src/benchmark/*.cpp   library sr_benchmark_tools: plan, runner, scoring, report
+apps/common/cli.*                                 library sr_cli: argument parsing and error handling
+apps/generate_data.cpp      sr_generate           write the datasets of a suite + manifest
 apps/example.cpp            sr_example            evaluate a given spring formula
-apps/generate_data.cpp      sr_generate           write the 18 CSV files + manifest
-apps/custom_functions.cpp   sr_custom             custom exp/hypot/Huber, also inside the search
+apps/custom_functions.cpp   sr_custom             custom cosh/hypot/Huber, also inside the search
 apps/constraints.cpp        sr_constraints        rule checks + constrained search demo
-apps/search.cpp             sr_search             command-line symbolic regression
+apps/template.cpp           sr_template           fixed template with one learned subtree
+apps/microbenchmark.cpp     sr_microbenchmark     evaluate() vs predict() on four formulas
+apps/search/                sr_search             main.cpp (pipeline), recorder.* (progress, trace), report.*
+apps/benchmark/main.cpp     sr_benchmark          plan | search | eval | compare, all logic in sr_benchmark_tools
 tests/test_sr.cpp           sr_tests              CSV, data, expression, custom function, loss
-tests/test_search.cpp       sr_search_tests       editing, pow, constraints, variation, optimizer, search
+tests/test_search.cpp       sr_search_tests       editing, pow, constraints, variation, optimizer, search, template
+tests/test_template.cpp     sr_template_tests     parser, template validation and search, allowed variables
 tests/test_util.hpp                               check / near / throws helpers
-baseline/run_pysr.py                              PySR pilot (Python is used only for PySR)
+scripts/                                          run_benchmark.sh, run_extended.sh, check_clean_build.sh
+scripts/profile/                                  profile.sh (perf → folded stacks), fold.py, throughput.sh
+scripts/plots/make_figures.py                     matplotlib figures shared by the report and the slides
+results/                                          benchmark/ and extended/: v4 (current); v1/, v2/, v3/: older
+                                                  iterations; profile/: perf stacks and throughput.csv
+baseline/run_pysr.py                              PySR pilot and benchmark runs (Python is used only for PySR)
+baseline/run_benchmark.py                         standalone 36-run comparison (sr_search vs PySR with one population);
+                                                  not the source of the results in section 9
 presentation/                                     slides, visualizer, traces, speaker script (section 10)
 ```
 
-Dependencies only go downward: `search` → `constraints` → `expression` → `dataset`.
+Dependencies only go downward: programs → `sr_benchmark_tools` → `sr` (search → variation,
+optimize, simplify, template → options → constraints → expression → operators, dataset).
+`main` functions only parse arguments, call the library and print; the data flow is drawn
+in the README ("Przepływ danych").
+
 The library has no third-party C++ dependencies.
 
 ---
@@ -103,6 +132,10 @@ copy and evaluate, but much harder to edit and to explain. Shared pointers would
 make copies cheap but bring aliasing. For trees of at most ~20 nodes, deep copies
 are cheap enough.
 
+**Text form.** `to_string()` writes prefix notation, and `parse_expression()` reads it back into
+an identical tree. A name followed by `(` is an operator with one or two arguments; malformed
+text throws `invalid_argument` with the position.
+
 ### 4.2 Preorder addressing and immutable edits
 
 Mutations and crossover must pick "a random node" and replace it. Nodes are
@@ -137,31 +170,36 @@ Both operations cost O(n · depth), which is negligible for n ≤ 20.
 the tree with new values in the same order and throws if the count differs. The
 constant optimizer works on this flat vector (section 6.6).
 
-### 4.3 Evaluation: reference interpreter and compiled prediction
+### 4.3 Evaluation: reference interpreter and column-wise `Evaluator`
 
 `evaluate(expression, functions, names, values)` is a straightforward recursive
 interpreter for one row. It checks the variable names (no duplicates, finite values)
 on every call, which makes it the readable **reference implementation**.
 
-`predict(expression, functions, dataset)` is the hot path of the search: one call per
-candidate over all training rows. It first **compiles** the tree into a postfix
-program, resolving every operator and variable once:
+`Evaluator` is the hot path of the search (iteration 2 onwards, tuned in iteration 4):
 
-```cpp
-struct Instruction {
-    Expression::Kind kind;
-    double value = 0;                       // constant
-    std::size_t variable = 0;               // column index
-    const UnaryFunction* unary = nullptr;   // resolved registry entry
-    const BinaryFunction* binary = nullptr;
-};
-```
+* The dataset is transposed once into columns.
+* `compile(expression)` turns the tree into a postfix program, resolving every operator
+  (`enum class Op`, built-ins without `std::function`) and variable once.
+* `run()` executes the program node by node; each node computes a **whole column** in one
+  loop over reused buffers. Subtrees without variables are folded to scalars.
+* `run(constants)` executes the same compiled program with replaced constants, in the order
+  of `Expression::constants()` (leaves keep their left-to-right order in postfix). Constant
+  optimization uses it through `optimize_constant_values`, so a trial no longer copies the
+  tree (the v3 profile spent ~17% there).
+* inf/NaN is detected in the loop that writes a column, as an int flag
+  `bad |= !(|x| <= DBL_MAX)` (vectorized by GCC; the v3 version was a separate, scalar pass:
+  ~19% of the time).
+* `sin`, `cos`, `exp`, `log` use glibc **libmvec** (`_ZGVdN4v_*`, four doubles per AVX2
+  call, at most 4 ulp) when CMake finds it and the CPU has AVX2. `use_vector_math(false)`
+  (or `--set vector_math=0` in `sr_benchmark`) switches back to scalar libm.
+* `predict(expression)` = `compile` + `run`.
 
-Then it runs the program for each row on a small reused stack. The hash lookups of
-operator names and the linear search for variable names are paid once per tree,
-not once per node and row. A test (`predict_matches_evaluate_tests`) checks on
-300 random trees that both paths give identical values and fail on the same
-inputs.
+Tests: `predict_matches_evaluate_tests` (scalar mode) checks on 300 random trees that the
+column-wise path gives values identical to `evaluate` and fails on the same inputs;
+`vector_math_tests` checks libmvec against libm (≤ 4 ulp) and `run(constants)` against
+rebuilding the tree; `constant_optimization_tests` checks that `optimize_constant_values`
+and `optimize_constants` agree exactly.
 
 ### 4.4 Errors and undefined arithmetic
 
@@ -181,7 +219,10 @@ Inf/NaN is handled the same way as a built-in one.
 ### 4.5 Function registry and `pow`
 
 `FunctionRegistry` maps names to `std::function` objects. Built-ins:
-binary `+ - * / pow`, unary `sin cos square`, losses `mse mae`.
+binary `+ - * / pow`, unary `sin cos square exp sqrt log`, losses `mse mae`.
+`exp`, `sqrt` and `log` were added for the extended benchmark (13.12); overflow, a
+negative square root and a nonpositive logarithm give nonfinite results and so a
+`domain_error`, as PySR gives NaN and an infinite loss.
 `add_unary/add_binary/add_loss` add user functions and reject empty names, empty
 functions and duplicates.
 
@@ -249,31 +290,39 @@ NaN exponent bound.
 
 ---
 
-## 6. Search (`search.hpp`, `search.cpp`)
+## 6. Search (`options`, `variation`, `optimize`, `simplify`, `search`)
 
 ### 6.1 Overview
 
-The search is single-population **regularized evolution** (Real et al., also the
-core of PySR/SymbolicRegression.jl) with constant optimization and a hall of fame:
+The search is **regularized evolution** (Real et al., also the core of PySR/SymbolicRegression.jl)
+on several islands that share one hall of fame, with constant optimization:
 
 ```
-validate options; P <- population_size random admissible trees; evaluate; record in hall of fame
-repeat `iterations` times:
-    repeat population_size times:                     # one "cycle" per offspring
-        stop if time limit reached
-        parent <- tournament(P)
-        child  <- crossover(parent, tournament(P))  with prob. crossover_probability
-                  mutate(parent)                    otherwise
-                  (retry up to max_attempts until admissible, else copy parent)
-        evaluate child (undefined arithmetic -> +inf)
-        with prob. optimize_probability: optimize constants of child
-        record child in hall of fame
-        replace the OLDEST member of P by child
-        stop if best train loss <= target_loss
+validate options; every island <- population_size random admissible trees; record in hall of fame
+repeat `iterations` times:                              # Search::run_iteration
+    for every island:
+        repeat population_size times:                   # Search::cycle, one offspring
+            stop if time limit reached
+            parent <- tournament(island)                # score: loss * exp(10 * share of its size)
+            child  <- crossover(parent, tournament(island))  with prob. crossover_probability
+                      mutate(parent)                         otherwise
+                      (retry up to max_attempts until admissible, else copy parent)
+            simplify child (constant folding, x-x, x/x, x*1, x+0)
+            evaluate child (undefined arithmetic -> +inf)
+            with prob. optimize_probability: optimize constants of child (BFGS)
+            record child in hall of fame
+            replace the OLDEST member of the island by child
+            stop if best train loss <= target_loss
+        migration: migration_fraction of the island <- copies of random Pareto-front entries
     refine constants of hall-of-fame entries that have not converged
 Pareto front <- hall of fame without dominated entries
 model <- simplest front entry whose (validation) loss is within tolerance of the best
 ```
+
+The code follows this outline one-to-one: `src/search.cpp` holds a class `Search` whose `run()`
+calls `initialize_islands`, `run_iteration` (→ `evolve_island` → `cycle`, then `migrate`) and
+`finish` (→ `select_model`); the hall of fame is the class `HallOfFame` in `src/hall_of_fame.*`.
+With `populations = 1` the search is the plain single-population algorithm of milestone 09.11.
 
 Custom operators work **without changing the loop** because the loop never
 mentions an operator: `SearchOptions` holds operator and loss *names*,
@@ -516,6 +565,53 @@ pre-optimization copy is made only when an observer is set. When no observer is
 set, the cost is one empty `std::function` check per cycle. `Variation::Offspring`
 has an `operation` field for the same purpose.
 
+### 6.10 Expression template (`ExpressionTemplate`)
+
+The plan asks for "a fixed template with one learned subtree and explicit lists of
+allowed variables", the single-subexpression case of PySR's `TemplateExpressionSpec`.
+
+```cpp
+struct ExpressionTemplate {
+    Expression outer;               // e.g. v0*t + f
+    std::string placeholder = "f";  // variable name standing for the learned subtree
+    Expression apply(const Expression& learned) const;           // outer with f replaced
+    std::optional<Expression> match(const Expression& e) const;  // f, if e has the outer shape
+};
+SearchOptions::expression_template  // std::optional<ExpressionTemplate>
+```
+
+How it works:
+* **Only the subtree evolves.** Inside `run_search` every candidate holds the learned
+  subtree `f`. The `Variation` object, the constraints, the operator lists and
+  `SearchOptions::variables` (the explicit allowed-variable list) all act on `f`.
+  The outer part is never seen by the mutation code, so it cannot change. Its constants
+  are fixed too.
+* **Evaluation composes.** The training loss predicts with `shape->apply(f)`. Constant
+  optimization therefore tunes only the constants of `f`.
+* **Results are complete formulas.** Before validation and selection, the front and
+  the final population are mapped through `apply`. So `predict(result.best.expression)`
+  works as usual. Observers still see learned subtrees: this is documented and checked
+  by the test.
+* The placeholder may occur several times (`g * cos(g)`); `match` then requires the
+  same subtree at every occurrence. Trees are compared structurally, constants by exact
+  value.
+* **Complexity limits apply to `f`.** The hall of fame is keyed by the size of `f`. The
+  full size is `k·|f| + const`, so the order and the Pareto front are unchanged.
+* `validate` rejects:
+  - an empty placeholder or one that is a dataset feature;
+  - a template without the placeholder;
+  - outer variables that are not features;
+  - outer operators that are not registered.
+
+  The outer part may use any registered function, even one that is not in the
+  search set. `sr_template` uses `cos` only in the outer part.
+
+`sr_template` runs two templates on the generated physics data:
+- `v0*t + f(t)` gives `f = -4.905·t·t`;
+- `1.5*cos(f(t))` gives `f = 2t + 0.3`.
+
+It then checks the invariants on every front entry and population member.
+
 ---
 
 ## 7. Programs
@@ -556,7 +652,8 @@ has an `operation` field for the same purpose.
   - `result`.
 
   Plot-only numbers are written with 6 significant digits to keep traces small.
-* **`sr_custom [PROJECTILE_CSV]`**: registers `exp`, `hypot` and a Huber loss,
+* **`sr_custom [PROJECTILE_CSV]`**: registers `cosh`, `hypot` and a Huber loss (until 13.12 the
+  example registered `exp`, which is now built in),
   evaluates them, shows rejected cases (overflow, duplicate registration), and then
   runs the unchanged search with `hypot` and the Huber loss.
 * **`sr_constraints [PROJECTILE_TRAIN_CSV]`**: prints the violation message for six
@@ -564,6 +661,51 @@ has an `operation` field for the same purpose.
   too large…). It then runs a constrained search on the projectile data and checks
   that every member and hall-of-fame entry is admissible; otherwise it exits with an
   error.
+
+* **`sr_template`**: the template demo described in 6.10. It exits with an error if
+  any returned candidate breaks the outer structure or uses a forbidden variable in `f`.
+* **`sr_benchmark`** (`apps/benchmark/main.cpp` over the `sr_benchmark_tools` library): the measurement tool for 30.11/07.12.
+  - `plan DATA PLAN.csv [--budget 90] [--seeds 0,1,2]` writes the frozen run list. Each
+    row holds the problem, variant, seed, budget, `max_size` 20, `max_depth` 8, the
+    operators and the **target loss**. The target is `1e-10·Var(y_train)` for clean
+    data and `1.5·σ²` for noisy data; σ is recomputed from the clean training targets
+    exactly as the generator does. PySR reads the same file, so both systems get the
+    same numbers.
+  - `search PLAN DATA OUT [--only RUN]` runs the C++ search for the whole budget. Two
+    observers record when the best train loss first reached the target ("time to
+    target"); observers do not change the run. Each run directory gets `summary.csv`,
+    `predictions.csv` (test target, prediction) and `hall_of_fame.csv`. A failing run
+    still writes `summary.csv`, with `status=failed` and the message.
+  - `eval DATA OUT.csv` times `predict` on the three true formulas (ns per row).
+  - `compare PLAN DATA RESULTS [TEX_DIR]` scores both systems with the same code. From
+    each system's test predictions it computes:
+    - the test MSE;
+    - the NMSE against the noiseless targets: the clean test file has the same inputs
+      as the noisy one;
+    - "recovered" (NMSE ≤ 1e-5);
+    - medians per problem and variant.
+
+    It writes `runs.csv`, `summary.md` and the LaTeX tables in `report/generated/`.
+    Missing and failed runs appear as such.
+* **`baseline/run_pysr.py --plan PLAN`**: the PySR side of the benchmark. It imports
+  Julia once and warms up once per operator set; both times are recorded and
+  excluded from the search time. For every plan row it then runs a fresh
+  `PySRRegressor`, with the plan's settings and PySR defaults otherwise.
+  - `early_stop_condition` is a Julia closure that stores `time()` the first time a
+    hall-of-fame loss reaches the target, and always returns `false`. This gives the
+    same "time to target" as the C++ observer without stopping the run.
+  - The formula is selected with the C++ rule (simplest front entry with validation
+    MSE ≤ 1.05·minimum).
+  - It writes the same `summary.csv` columns and `predictions.csv`. `--microbenchmark`
+    times `eval_tree_array` of SymbolicRegression.jl inside Julia.
+* **`scripts/run_benchmark.sh`** runs everything in order:
+  1. builds Release and generates the data into `results/benchmark/data`;
+  2. writes the plan and `environment.txt` (commit, CPU, compiler, data SHA-256);
+  3. pins every run to one CPU with `taskset`;
+  4. runs C++ and then PySR;
+  5. deletes PySR's pickled checkpoints and runs `compare`.
+* **`scripts/check_clean_build.sh`** extracts `git archive HEAD` into a temporary
+  directory, then configures, builds and runs `ctest` there.
 
 Example (`sr_constraints`):
 
@@ -580,7 +722,11 @@ Admissible members and hall-of-fame entries: 69 of 69
 
 ## 8. Tests
 
-`ctest` runs 7 targets: two test executables and five programs. The suite passes in
+`ctest` runs 13 targets:
+- three test executables;
+- seven programs, including `sr_template` and `sr_microbenchmark`;
+- the benchmark pipeline end to end (`plan` → `search` → `compare`) with a 0.05 s
+  budget. CTest fixtures order these steps after `generate_data`. The suite passes in
 Debug, in Release and with AddressSanitizer + UndefinedBehaviorSanitizer
 (`-DSR_SANITIZERS=ON`). It compiles without warnings under
 `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`.
@@ -600,42 +746,54 @@ Debug, in Release and with AddressSanitizer + UndefinedBehaviorSanitizer
 | `observer_tests` | one event per offspring in order, known operation names, crossover ⇔ second parent (and second tournament), the oldest slot is replaced, tournament contestants are distinct and ranked with the winner as parent, optimization keeps the shape and never worsens the loss, the hall-of-fame flag matches the update rule, snapshot halls ascend and contain the front, snapshots after init and each iteration, and an observed run equals an unobserved one |
 | `constrained_search_tests` | the final population and hall of fame of a constrained search are admissible; rejections happened |
 | `undefined_arithmetic_search_tests` | data contain x = 0 and the operators include `/` and `pow`: undefined candidates occur and are rejected, and x² is still found |
+| `template_tests` | `apply`/`match`, including a repeated placeholder; a templated search on projectile data:<br>- the observer sees only subtrees without `v0` and within `max_size`;<br>- every front entry and population member matches the outer structure;<br>- the learned subtree uses only `t` and is admissible;<br>- `-4.905·t²` is found with a train MSE below 1e-20;<br>- the run is reproducible.<br>Five invalid templates are rejected. |
 | `custom_operator_search_tests` | a custom `hypot`, a custom loss (call counter) and a throwing custom unary operator: the loss drives the search, `hypot` is found, domain errors are rejected |
 
 ---
 
-## 9. Preliminary results (not the formal comparison)
+## 9. Results of the C++/PySR comparison: four iterations (07.12–14.12)
 
-18 runs of `sr_search` (3 laws × clean/noisy × seeds 0–2), each 200 iterations of
-100 offspring (20 000 offspring, 1.3–4.3 s on one core). Operators `+ - * /`, plus
-`cos` for the oscillator. Selection on validation, metric on test (MSE).
+| | v1 | v2 | v3 | v4 |
+|---|---|---|---|---|
+| main suite (3 laws, 18 tasks): C++ / PySR recovered | 18 / 18 | 18 / 18 | 18 / 18 | 18 / 18 |
+| extended suite (9 laws, 135 tasks): C++ recovered | 101 | 113 | 126 | **130** |
+| extended suite: PySR recovered | 122 | 121 | 123 | 125 |
+| head to head C++ : PySR (sign test p) | 37 : 92 (1.4e-6) | 67 : 58 (0.47) | 92 : 36 (7.9e-7) | **119 : 14 (6.4e-22)** |
+| extended: median time to target C++ / PySR [s] | 4.29 / 2.14 | 2.56 / 1.71 | 1.83 / 1.91 | **0.63** / 1.82 |
 
-| Problem | Variant | Recovered (seeds) | Typical selected formula |
-|---|---|---|---|
-| spring | clean | 3/3 (test MSE 0 / 6e-32) | `+(0.75, *(x, 2.5))`, complexity 5 |
-| spring | noisy | 3/3 (test MSE 1.09e-3 ≈ noise variance) | `2.50034·x + 0.75113`, complexity 5 |
-| projectile | clean | 1/3 | `*(t, -(v0, *(t, 4.905)))`, complexity 7 |
-| projectile | noisy | 2/3 | `t·(v0 − 4.90472·t)`, complexity 7 |
-| oscillator | clean | 2/3 by accuracy (6e-27; 7e-12 at complexity 20) | `1.5·cos(t + (t − cos(−1.8755)))` = 1.5 cos(2t + 0.3) |
-| oscillator | noisy | 1/3 clean form | `1.49893·cos(2t + 0.29915)`, complexity 8 |
-
-Observations to carry into the report:
-* For projectile the population sometimes converges to a local optimum and never
-  leaves it: a 15 s run of the same seed does not help. This is the known
-  weakness of a *single* population; PySR uses 31 islands with migration.
-* One projectile run selected a formula with a `7.6e-8 / t` term. It is harmless
-  on training and validation data but explodes on test points with t ≈ 0. A
-  validation split does not protect against singularities that the split does not
-  sample.
-* The oscillator needs the phase as `cos(t + (t − c))`: there is no
-  simplification step that would rewrite it to `cos(2t + c')`. The search pays 2
-  extra nodes for it.
-* With a longer budget (15 s) three of the five failed runs were recovered.
-
-These are smoke results with a 2–4 s budget. The planned comparison uses 90 s,
-36 runs and identical settings for both systems (07.12).
-
----
+* **v1** (single population of 64, coordinate search). The main suite is a tie. On the extended
+  suite PySR is clearly better. The diagnosis found four causes:
+  - bloated approximations: lens 19 nodes vs 7;
+  - coupled constants, which coordinate search cannot fit (damped oscillation);
+  - 3x slower evaluation (11.9–34.1 vs 3.9–13.0 ns per row);
+  - a single population that stalls.
+* **v2** (column-wise `Evaluator`, simplification, adaptive parsimony, BFGS with 200
+  evaluations for 15% of offspring). The result is a tie. Lens went 8 → 15 and relativistic mass
+  5 → 11. Resonance fell 12 → 5, which turned out to be seed variance of one population (dev:
+  11/15).
+* **v3** (4 islands × 32 with Pareto-front migration; dev data: 145/162 vs 116/162 for one
+  population). C++ is significantly better at every noise level: 33:10, 30:14, 29:12. C++
+  reaches the target sooner on 7 of 9 laws. PySR still recovers damped oscillation (14 vs 12)
+  and resonance (13 vs 12) more often.
+* **v4** (profile-guided speedups, same algorithm; section 4.3). `perf` showed three bottlenecks
+  inside constant optimization: a non-vectorized separate inf/NaN pass (19% of CPU time), a tree
+  copy per trial (17%) and scalar libm `cos`/`exp`/`sin` (11%). After the fixes one loss
+  evaluation takes 2.03 µs instead of 6.10 µs, and the search makes 2.6–4.0x more evaluations per
+  second (1.5–2.8x without libmvec, with bit-identical results). With the same budget C++ now
+  reaches the target sooner on all 9 laws and recovers each law at least as often as PySR:
+  41:4, 40:4, 38:6 per noise level; 18:0 in the main suite. Profiles and throughput:
+  `results/profile/`, `scripts/profile/`.
+* All settings were chosen on separate dev data (seed 777) and dev search seeds (100–105), never
+  on the test tasks.
+* Timing caveat: the laptop throttles to about 1.9 GHz under long all-core load, so times are
+  compared only within one series.
+  - In the extended suite C++ and PySR run at the same time on separate cores, so their times are
+    comparable.
+  - In the main suite they run one after the other, so its times are indicative only.
+* Raw results live in `results/v1`, `results/v2`, `results/v3` and (v4) `results/benchmark` and
+  `results/extended`. Only aggregates are in git.
+  - In the v4 series PySR's main-suite times were also much shorter than in the v3 series (median
+    0.46 vs 1.08 s), which confirms that only relative times within a series are comparable.
 
 ## 10. Presentation and visualizer (`presentation/`)
 
@@ -789,7 +947,9 @@ deterministically; only the timing fields change between runs.
 | Constraints as `violation()` messages | bool checks | self-explaining tests and demos |
 | Admissible-by-construction generation + filter with retry | repair invalid trees | simple and unbiased; rejection rate is a diagnostic |
 | Regularized evolution (replace oldest) | replace worst, generational GA | proven in PySR; keeps diversity |
-| Tournament p = 0.7 | PySR's 0.982 with 31 populations | one population needs less selection pressure (6.5) |
+| Tournament p = 0.7 | PySR's 0.982 with 31 populations | one population needs less selection pressure (6.5); kept for the islands |
+| Islands: 4 x 32 with Pareto-front migration (v3) | one population of 64 (v1, v2); PySR's 31 x 27 | a single population often stalls in a bloated approximation; on dev data 4 x 32 recovered 145/162 vs 116/162, 8 x 32 was equal |
+| `Search` class with one method per step, `HallOfFame` class | one 300-line function with lambdas | the algorithm reads top-down from `run()`; each step can be read and debugged alone |
 | Coordinate search with parabolic step | BFGS (PySR), Nelder–Mead | required by the plan; derivative-free; exact for linear coefficients |
 | Validation selection with tolerance and round-off floor | plain minimum, PySR "best" score | plain minimum overfits; simple rule is enough so far |
 | No simulated annealing, no adaptive parsimony, no simplification | as in PySR | outside the agreed scope for now; candidates for later work |
@@ -797,19 +957,32 @@ deterministically; only the timing fields change between runs.
 | Offline hand-written SVG viewer fed by `traces.js` | chart library from a CDN, a live server | must work in a lecture room without network or a build step |
 | Pipeline view on a fixed 1600×900 stage with cards placed by coordinates | responsive flow layout, a graph-layout library | the map must look the same on every projector and wires need exact anchor points; scaling the stage keeps it slide-like |
 | Tournament draws and the pre-optimization child exposed through the observer | recomputing them in the front end | the front end cannot replay the random numbers; exposing them costs nothing when no observer is set |
+| Template: candidates hold only the learned subtree; results are composed | evolve full trees and protect the outer nodes | the variation code needs no change and cannot touch the outer part by construction |
+| Benchmark: whole 90 s budget + "time to target" | early stop at the target | early stopping froze the first (often bloated) formula that reached the target; running the full budget lets both systems simplify, while time to target still measures speed |
+| Metrics computed by one C++ tool from exported predictions | each system scores itself | identical code and data for both; Python only drives PySR, as the plan requires |
+| PySR at its defaults except for the shared settings | force PySR to one population like the C++ search | compares against PySR as it is normally used; the shared settings are exactly those listed in the plan (operators, loss, limits, precision, one thread, budget) |
+| Same selection rule for both systems | PySR's own `model_selection` | otherwise selection would differ, not the search |
+| Library modules per responsibility, thin `main` functions, shared `cli` and `text` helpers (13.12) | one large source per program | the entry point and the data flow are visible; benchmark logic is testable and reused; no duplicated parsing code |
+| `enum class Operator`/`Loss` for built-ins, names kept in trees | operators only as strings; an enum in the tree nodes | one definition of the built-in names; custom functions stay possible because trees still store names |
 
 ---
 
 ## 12. Known limitations and next steps
 
-* Single population, no migration, no annealing, no algebraic simplification
+* No simulated annealing and only simple algebraic simplification (constant folding and four
+  identities); islands (v3) replaced the single population of v1/v2
   (see section 9 for their visible effects).
 * `selection_tolerance` and the round-off floor are heuristics. The
   final comparison should report the full Pareto front as well as the selected
   model.
 * Nested constraints (PySR `nested_constraints`, e.g. no `cos` inside `cos`) are
   not implemented. They were not part of the plan.
-* **30.11:** a fixed template with one learned subtree, explicit allowed-variable
-  lists per subtree, the benchmarking tool, and freezing data/configuration for the
-  comparison. `SearchOptions::variables` and the `result.json` format are already
-  in place.
+* The template supports one learned subtree (as planned). PySR's specs with several
+  subexpressions and parameters are not implemented.
+* The comparison uses three synthetic laws and three seeds; it shows tendencies, not
+  statistically significant differences (see section 9). Harder laws or a shorter
+  budget would be needed to separate the systems by quality.
+* Evaluation is row by row through `std::function`; a column-wise evaluator is the
+  main performance reserve according to the microbenchmark.
+* `sr_search` has no `--template` option because there is no text parser for formulas.
+  Templates are built in C++, as in `apps/template.cpp`.

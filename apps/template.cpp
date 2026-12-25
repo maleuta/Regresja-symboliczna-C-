@@ -1,95 +1,84 @@
-// Demonstrates expression templates: a fixed outer structure with one learned subtree that may
-// use only an explicit list of variables.
-#include "sr/benchmarks.hpp"
+// Demonstrates a fixed template with one learned subtree and an explicit list of allowed variables.
+#include "common/cli.hpp"
+#include "sr/problems.hpp"
 #include "sr/search.hpp"
 
-#include <filesystem>
 #include <iostream>
 #include <set>
 #include <stdexcept>
 #include <string>
 
+using sr::Operator;
+
 namespace {
 
-void collect_variables(const sr::Expression& node, std::set<std::string>& output) {
-    if (node.kind() == sr::Expression::Kind::variable) output.insert(node.name());
-    for (const auto& child : node.children()) collect_variables(child, output);
+using E = sr::Expression;
+
+void names_of(const E& expression, std::set<std::string>& output) {
+    if (expression.kind() == E::Kind::variable) output.insert(expression.name());
+    for (const auto& child : expression.children()) names_of(child, output);
 }
 
-std::string join(const std::set<std::string>& names) {
-    std::string text;
-    for (const auto& name : names) text += (text.empty() ? "" : ", ") + name;
-    return text.empty() ? "(none)" : text;
-}
-
-// Runs one template search and verifies its invariants; returns false if any is violated.
-bool demonstrate(const std::string& title, const sr::Dataset& train, const sr::Dataset& validation,
-                 const sr::SearchOptions& options) {
-    const auto& tmpl = *options.expression_template;
+// Runs one templated search and checks its invariants on every returned candidate.
+void run(const std::string& title, const sr::PhysicalProblem& problem, sr::SearchOptions options) {
+    const auto train = sr::generate_data(problem, 256, 20261130);
+    const auto validation = sr::generate_data(problem, 128, 20261131);
+    const auto test = sr::generate_data(problem, 256, 20261132);
     sr::FunctionRegistry functions;
-    const auto result = sr::fit(train, validation, options, functions);
-    const auto allowed = options.variables.empty() ? train.feature_names : options.variables;
-    const std::set<std::string> allowed_set(allowed.begin(), allowed.end());
-    const auto learned_limits = sr::subtree_constraints(options);
-    std::cout << "== " << title << " ==\nStructure: " << tmpl.structure.to_string() << "   (placeholder "
-              << tmpl.placeholder << ")\nLearned subtree: variables {" << join(allowed_set) << "}, max size "
-              << learned_limits.max_size << ", max depth " << learned_limits.max_depth << "\n\n";
-    sr::write_hall_of_fame_csv(std::cout, result);
+    const auto& shape = *options.expression_template;
+    std::cout << title << "\n  template: " << shape.outer.to_string() << "   (" << shape.placeholder
+              << " is learned)\n  allowed variables in " << shape.placeholder << ":";
+    for (const auto& name : options.variables) std::cout << ' ' << name;
+    std::cout << '\n';
 
-    const sr::Variation variation(options, allowed);
-    std::size_t checked = 0, violations = 0;
-    auto members = result.population;
-    members.insert(members.end(), result.hall_of_fame.begin(), result.hall_of_fame.end());
-    for (const auto& member : members) {
-        ++checked;
-        if (!tmpl.matches(member.expression)) { ++violations; continue; }
-        const auto learned = tmpl.learned_part(member.expression);
-        std::set<std::string> used;
-        collect_variables(learned, used);
-        bool ok = variation.admissible(learned) && sr::satisfies(member.expression, options.constraints);
-        for (const auto& name : used) ok = ok && allowed_set.contains(name);
-        violations += !ok;
+    const auto result = sr::fit(train, validation, options, functions);
+    const sr::Variation variation(options, options.variables);
+    for (const auto* group : {&result.hall_of_fame, &result.population}) {
+        for (const auto& candidate : *group) {
+            const auto learned = shape.match(candidate.expression);
+            if (!learned || !variation.admissible(*learned)) {
+                throw std::logic_error("Template invariant violated by " + candidate.expression.to_string());
+            }
+        }
     }
-    const auto learned = tmpl.learned_part(result.best.expression);
+    const auto learned = *shape.match(result.best.expression);
     std::set<std::string> used;
-    collect_variables(learned, used);
-    std::cout << "Selected: " << result.best.expression.to_string() << "\nLearned part: " << learned.to_string()
-              << "  (uses " << join(used) << ")\nValidation mse: " << *result.best.validation_loss
-              << "\nMembers and hall-of-fame entries keeping the structure and variable list: "
-              << checked - violations << " of " << checked << "\n\n";
-    return violations == 0;
+    names_of(learned, used);
+    const double test_mse =
+        sr::mean_loss(sr::predict(result.best.expression, functions, test), test.targets, functions.loss(sr::Loss::mse));
+    std::cout << "  learned " << shape.placeholder << " = " << learned.to_string() << "\n  model     = "
+              << result.best.expression.to_string() << "\n  variables used in " << shape.placeholder << ":";
+    for (const auto& name : used) std::cout << ' ' << name;
+    std::cout << "\n  test MSE  = " << test_mse << "\n  outer structure kept by all " << result.hall_of_fame.size()
+              << " front entries and " << result.population.size() << " population members\n\n";
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    try {
-        if (argc != 1 && argc != 3) throw std::invalid_argument("Usage: sr_template [PROJECTILE_TRAIN VALIDATION]");
-        const auto projectile = sr::physical_problems()[1];
-        const auto train = argc == 3 ? sr::read_csv(std::filesystem::path(argv[1])) : sr::generate_data(projectile, 256, 20261130);
-        const auto validation = argc == 3 ? sr::read_csv(std::filesystem::path(argv[2])) : sr::generate_data(projectile, 128, 20261131);
+    const std::string usage = "Usage: sr_template\n";
+    return cli::run(usage, [&] {
+        const cli::Arguments args(cli::arguments(argc, argv), {});
+        if (args.positional().size() > 0) throw cli::UsageError("Too many arguments");
+        const auto problems = sr::physical_problems();
+        sr::SearchOptions base;
+        base.constraints.max_size = 9;
+        base.iterations = 40;
+        base.seed = 2;
 
-        // Known initial-velocity term, learned gravity term that may depend on time only.
-        sr::SearchOptions options;
-        options.expression_template = sr::ExpressionTemplate{sr::parse_expression("+(*(v0, t), f)"), "f"};
-        options.variables = {"t"};
-        options.iterations = 40;
-        options.seed = 1;
-        bool ok = demonstrate("Projectile: h = v0*t + f(t)", train, validation, options);
+        // Known kinematics v0*t, unknown gravity term learned from t only.
+        auto projectile = base;
+        projectile.expression_template =
+            sr::ExpressionTemplate{E::binary(Operator::add, E::binary(Operator::multiply, E::variable("v0"), E::variable("t")), E::variable("f"))};
+        projectile.variables = {"t"};
+        run("Projectile, y = v0*t + f(t):", problems[1], projectile);
 
-        // Fixed amplitude, learned phase: the constant 1.5 of the structure is never optimized.
-        const auto oscillator = sr::physical_problems()[2];
-        sr::SearchOptions wave;
-        wave.unary_operators = {"cos"};
-        wave.expression_template = sr::ExpressionTemplate{sr::parse_expression("*(1.5, cos(f))"), "f"};
-        wave.constraints.arguments["cos"] = {7, std::nullopt};
-        wave.iterations = 40;
-        wave.seed = 1;
-        ok = demonstrate("Oscillator: x = 1.5*cos(f(t)), cos argument <= 7 nodes", sr::generate_data(oscillator, 256, 20261132),
-                         sr::generate_data(oscillator, 128, 20261133), wave) && ok;
-        if (!ok) throw std::logic_error("A template invariant was violated");
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+        // Known amplitude and cosine shape, unknown phase function learned from t.
+        auto oscillator = base;
+        oscillator.unary_operators = {};
+        oscillator.expression_template =
+            sr::ExpressionTemplate{E::binary(Operator::multiply, E::constant(1.5), E::unary(Operator::cos, E::variable("f")))};
+        oscillator.variables = {"t"};
+        run("Oscillator, y = 1.5*cos(f(t)):", problems[2], oscillator);
+    });
 }

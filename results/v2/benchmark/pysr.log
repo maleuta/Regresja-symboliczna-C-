@@ -1,0 +1,23 @@
+Importing PySR/Julia...
+Startup 4.1 s, warm-up 29.2 s
+PySR eval spring: 3.51 ns per row
+PySR eval projectile: 6.64 ns per row
+PySR eval oscillator: 11.5 ns per row
+spring_clean_s0: (x * 2.5) - -0.75  (90.6 s, target after 0.5946431159973145)
+spring_clean_s1: (x * 2.5) + 0.75  (90.3 s, target after 0.25106382369995117)
+spring_clean_s2: (x * 2.5) + 0.75  (90.3 s, target after 0.25461244583129883)
+spring_noisy_s0: (x * 2.500343414330018) + 0.7511264091034753  (90.3 s, target after 0.2638392448425293)
+spring_noisy_s1: (x * 2.5003434143253265) + 0.7511264091029264  (90.3 s, target after 0.24971485137939453)
+spring_noisy_s2: (x * 2.500343414326934) + 0.7511264089467421  (90.3 s, target after 0.26227593421936035)
+projectile_clean_s0: (v0 + (t * -4.905)) * t  (90.3 s, target after 0.30830955505371094)
+projectile_clean_s1: t * ((t * -4.905) + v0)  (90.3 s, target after 0.3665933609008789)
+projectile_clean_s2: t * (v0 + (t * -4.905))  (90.3 s, target after 0.6656792163848877)
+projectile_noisy_s0: (v0 + (t * -4.904719846736187)) * t  (90.4 s, target after 0.4403543472290039)
+projectile_noisy_s1: t * (v0 + (t * -4.90471984649069))  (90.3 s, target after 0.3609285354614258)
+projectile_noisy_s2: (v0 - (t * 4.9047198464950945)) * t  (90.3 s, target after 0.3261399269104004)
+oscillator_clean_s0: cos(t - (-0.2999999999999885 - t)) * 1.4999999999999445  (90.5 s, target after 0.4966855049133301)
+oscillator_clean_s1: cos(t + (t + 0.30000000000012617)) * 1.5000000000000648  (90.4 s, target after 0.404207706451416)
+oscillator_clean_s2: cos((t + t) + 0.2999999999999124) * 1.4999999999999243  (90.4 s, target after 0.42287349700927734)
+oscillator_noisy_s0: cos((t * 2.0004144339198953) - -0.2982838682797565) * 1.4989142780800728  (90.4 s, target after 0.4088921546936035)
+oscillator_noisy_s1: cos((t * 2.0004144335776) - -0.2982838692575531) * 1.498914279551555  (90.4 s, target after 0.5336790084838867)
+oscillator_noisy_s2: cos((t * 2.0004144336037366) - -0.298283869173638) * 1.4989142780600566  (90.4 s, target after 0.3971424102783203)

@@ -1,0 +1,23 @@
+Importing PySR/Julia...
+Startup 7.6 s, warm-up 45.0 s
+PySR eval spring: 15.6 ns per row
+PySR eval projectile: 24.7 ns per row
+PySR eval oscillator: 47.9 ns per row
+spring_clean_s0: (x * 2.5) - -0.75  (92.5 s, target after 2.4385643005371094)
+spring_clean_s1: (x * 2.5) + 0.75  (91.1 s, target after 1.0923681259155273)
+spring_clean_s2: (x * 2.5) + 0.75  (91.2 s, target after 1.1956055164337158)
+spring_noisy_s0: (x * 2.500343414327268) + 0.7511264091031611  (91.0 s, target after 0.9708821773529053)
+spring_noisy_s1: (x + 0.3004092976981946) * 2.5003434143234147  (91.2 s, target after 1.1342644691467285)
+spring_noisy_s2: (x * 2.5003434143258527) + 0.7511264091015828  (91.1 s, target after 1.068556547164917)
+projectile_clean_s0: (v0 + (t * -4.905)) * t  (91.3 s, target after 1.3208582401275635)
+projectile_clean_s1: t * ((t * -4.905) + v0)  (91.5 s, target after 1.7814815044403076)
+projectile_clean_s2: t * (v0 + (t * -4.905))  (91.3 s, target after 2.8484511375427246)
+projectile_noisy_s0: (v0 + (t * -4.904719846736187)) * t  (91.1 s, target after 1.150655746459961)
+projectile_noisy_s1: t * (v0 + (t * -4.90471984649069))  (91.2 s, target after 1.51694917678833)
+projectile_noisy_s2: (v0 - (t * 4.9047198464950945)) * t  (90.3 s, target after 0.33440113067626953)
+oscillator_clean_s0: cos(t - (-0.2999999999999885 - t)) * 1.4999999999999445  (90.5 s, target after 0.4737722873687744)
+oscillator_clean_s1: cos(t + (t + 0.30000000000012617)) * 1.5000000000000648  (90.5 s, target after 0.4979827404022217)
+oscillator_clean_s2: cos((t + t) + 0.2999999999999124) * 1.4999999999999243  (90.6 s, target after 0.6103920936584473)
+oscillator_noisy_s0: cos((t * 2.0004144339198953) - -0.2982838682797565) * 1.4989142780800728  (90.4 s, target after 0.4156639575958252)
+oscillator_noisy_s1: cos((t * 2.0004144335776) - -0.2982838692575531) * 1.498914279551555  (90.4 s, target after 0.608828067779541)
+oscillator_noisy_s2: cos((t * 2.0004144336037366) - -0.298283869173638) * 1.4989142780600566  (90.4 s, target after 0.39775538444519043)

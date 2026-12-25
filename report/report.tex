@@ -7,9 +7,11 @@
 \setmonofont{lmmono10-regular.otf}
 \usepackage[polish]{babel}
 \usepackage[margin=2.5cm]{geometry}
-\usepackage{amsmath,booktabs,hyperref}
+\usepackage{amsmath,booktabs,hyperref,array,graphicx}
+\usepackage[section]{placeins}
+\graphicspath{{figures/}{report/figures/}}
 \emergencystretch=3em
-\title{Regresja symboliczna w C++23\\Raport końcowy projektu}
+\title{Regresja symboliczna w C++23\\i jej porównanie z PySR}
 \author{Studio projektowe 1}
 \date{14 grudnia 2026}
 
@@ -17,27 +19,39 @@
 \maketitle
 
 \begin{abstract}
-Projekt dotyczy implementacji regresji symbolicznej w C++23 oraz porównania
-jej jakości i wydajności z PySR. Implementacja obejmuje generator danych
-fizycznych, reprezentację i kompilowane obliczanie wyrażeń, wyszukiwanie
-ewolucyjne z optymalizacją stałych i hall of fame, własne operatory i funkcje
-straty, ograniczenia złożoności, szablony wyrażeń z jawną listą zmiennych
-oraz testy jednostkowe i własnościowe. Przeprowadzono mikrobenchmark obliczania
-wyrażeń oraz pełną serię porównawczą 36 uruchomień (3 zależności $\times$
-2 warianty $\times$ 3 ziarna $\times$ 2 silniki, budżet 90\,s na jednym wątku).
-Oba silniki odtworzyły wszystkie zależności w 18/18 uruchomień; implementacja
-C++23 nie ma narzutu startu i kompilacji JIT (44,6\,s w PySR), a tolerancja
-wyboru 5\% pozwoliła utrzymać minimalną złożoność wzorów na danych zaszumionych.
+Projekt dotyczy implementacji regresji symbolicznej w C++23 oraz porównania jej
+z PySR. Biblioteka obejmuje drzewa wyrażeń, wyszukiwanie ewolucyjne z modelem wysp,
+optymalizację stałych, hall of fame z wyborem modelu na danych walidacyjnych, własne
+operatory i funkcje straty, ograniczenia złożoności oraz szablon wyrażenia z jednym
+uczonym poddrzewem. Porównanie objęło 3 proste zależności z planu (36 uruchomień)
+i 9 trudniejszych zależności wzorowanych na zbiorze Feynmana, z trzema poziomami szumu
+(270 uruchomień), w czterech iteracjach implementacji. W pierwszej iteracji oba systemy
+odtworzyły wszystkie proste zależności, lecz na trudniejszych PySR był wyraźnie lepszy
+(37 do 92 w porównaniach parami). Na podstawie diagnozy wprowadziliśmy obliczanie
+wyrażeń kolumnami, optymalizację stałych metodą BFGS, upraszczanie i adaptacyjną karę
+złożoności (iteracja 2: remis), a następnie model wysp (iteracja 3: 92 do 36 dla C++).
+W iteracji 4 profilowanie programem \texttt{perf} wskazało trzy wąskie gardła
+obliczania funkcji straty; ich usunięcie skróciło jedną ocenę z 6,1 do 2,0\,µs.
+W wersji końcowej implementacja C++ odtworzyła 130 ze 135 trudniejszych zależności
+wobec 125 dla PySR i wygrała 119 do 14 porównań parami ($p = 6\cdot10^{-22}$).
 \end{abstract}
 
 \section{Cel i zakres}
 Celem projektu jest wyszukiwanie interpretowalnych wzorów na podstawie danych
-tabelarycznych. Planowane rozwiązanie obejmuje jedną populację ewolucyjną,
+tabelarycznych. Plan obejmował wyszukiwanie ewolucyjne z jedną populacją,
 podstawową optymalizację stałych, konfigurowalne operatory i funkcję straty,
-ograniczenia złożoności oraz proste szablony wyrażeń. Pytania badawcze dotyczą
-odtwarzania zależności fizycznych w obecności szumu oraz kompromisu między
-błędem testowym, złożonością i czasem działania względem PySR. Zakres nie
-obejmuje wielu populacji, obliczeń na GPU ani pełnej zgodności z PySR.
+ograniczenia złożoności oraz szablon wyrażenia z jednym uczonym poddrzewem.
+Pytania badawcze brzmią:
+\begin{enumerate}
+\item W jakim stopniu algorytm odtwarza syntetyczne zależności fizyczne na danych
+bez szumu i z szumem?
+\item Jak rozwiązanie wypada na tle PySR pod względem błędu testowego,
+złożoności wzorów i czasu działania przy jednakowych warunkach obliczeniowych?
+\end{enumerate}
+Plan nie obejmował wielu populacji, obliczeń na GPU, interfejsów do innych
+języków ani pełnej zgodności funkcjonalnej z PySR. Model wysp dodaliśmy jako
+rozszerzenie, gdy pomiary pokazały, że pojedyncza populacja jest główną przyczyną
+przewagi PySR; wersja z jedną populacją pozostaje dostępna (\texttt{populations = 1}).
 
 \section{Przegląd istniejących rozwiązań}
 Regresja symboliczna poszukuje jednocześnie struktury modelu i jego parametrów.
@@ -93,7 +107,7 @@ $1{,}5$ minimum i spośród nich ten z największym spadkiem $\log L$ na
 jednostkę złożoności. Wyrażenia dające NaN lub nieskończoność otrzymują
 nieskończoną stratę.
 
-\section{Metoda i bieżąca implementacja}
+\section{Metoda i implementacja}
 Biblioteka \texttt{sr} składa się z modułów danych (\texttt{Dataset}, odczyt
 i zapis CSV), generatora zależności fizycznych oraz wyrażeń. Wyrażenie jest
 drzewem obiektów klasy \texttt{Expression}:
@@ -114,17 +128,29 @@ wiązane z kolumnami danych po nazwie, a nie po pozycji.
 Węzeł przechowuje jedynie nazwę operatora; funkcja jest pobierana podczas
 obliczania z rejestru \texttt{FunctionRegistry}, który odwzorowuje nazwy na
 obiekty \texttt{std::function}. Domyślnie zawiera operatory $+$, $-$,
-$\times$, $/$, $\sin$, $\cos$, kwadrat oraz straty MSE i MAE; własne operatory
+$\times$, $/$, potęgę, $\sin$, $\cos$, kwadrat, $\exp$, $\sqrt{\cdot}$, $\log$ oraz straty MSE i MAE; własne operatory
 i straty dodaje się metodami \texttt{add\_unary}, \texttt{add\_binary}
 i \texttt{add\_loss}. Dzięki temu dodanie operatora nie wymaga zmian
-w drzewie ani w przyszłej pętli wyszukiwania. Program \texttt{sr\_custom}
-pokazuje rejestrację funkcji $\exp$, $\mathrm{hypot}$ i straty Hubera.
+w drzewie ani w pętli wyszukiwania. Program \texttt{sr\_custom}
+pokazuje rejestrację funkcji $\cosh$, $\mathrm{hypot}$ i straty Hubera.
 
 Obliczanie odbywa się z arytmetyką \texttt{double}. Funkcja \texttt{evaluate}
 jest rekurencyjnym interpreterem jednego wiersza i służy jako implementacja
-wzorcowa; \texttt{predict} kompiluje drzewo raz do programu postfiksowego
-z rozwiązanymi nazwami operatorów i zmiennych, a następnie wykonuje go dla
-każdego wiersza. Test na 300 losowych drzewach potwierdza zgodność obu ścieżek.
+wzorcowa. Wyszukiwanie korzysta z klasy \texttt{Evaluator}, która liczy wyrażenie
+\emph{kolumnami}: dane są raz transponowane, a każdy węzeł drzewa oblicza od razu
+cały wektor wartości prostą pętlą, którą kompilator wektoryzuje. Wbudowane operatory
+(\texttt{enum class Operator}) są wykonywane bez pośrednictwa \texttt{std::function},
+poddrzewa bez zmiennych są liczone raz jako skalary, a skończoność wyników węzła jest
+sprawdzana w tej samej pętli, która je liczy. Funkcje $\sin$, $\cos$, $\exp$ i $\log$
+są liczone wektorowo przez bibliotekę glibc \emph{libmvec} (cztery liczby w jednym
+wywołaniu AVX2, błąd do 4~ulp); na procesorach bez AVX2 i po wywołaniu
+\texttt{use\_vector\_math(false)} używane są skalarne funkcje libm. Na potrzeby
+optymalizacji stałych drzewo jest kompilowane raz (\texttt{Evaluator::compile}),
+a każda próba podmienia tylko wartości stałych (\texttt{Evaluator::run}).
+W pierwszej wersji (v1) \texttt{predict} wykonywał program postfiksowy wiersz po
+wierszu z wywołaniem funkcji w każdym węźle. Testy na 300 i 400 losowych drzewach
+potwierdzają, że w trybie skalarnym obie ścieżki dają identyczne wartości i błędy,
+a osobny test sprawdza, że libmvec różni się od libm o najwyżej 4~ulp.
 \texttt{mean\_loss}
 uśrednia wybraną stratę punktową. Niepoprawne dane, nieznane zmienne lub
 operatory, zła liczba argumentów i powtórna rejestracja powodują
@@ -142,40 +168,55 @@ i \texttt{replaced} odczytują i zastępują węzeł o danym indeksie, zwracają
 nowe drzewo bez zmiany oryginału, co pozwala bezpiecznie przechowywać rodzica
 w populacji podczas tworzenia potomków.
 
-Wyszukiwanie realizuje \emph{regularized evolution}~\cite{real} z jedną
-populacją. Populacja początkowa składa się z losowych drzew o rozmiarze
-z zakresu $[1,7]$. W każdym cyklu zwycięzca turnieju (8 różnych osobników,
-$k$-ty najlepszy wygrywa z prawdopodobieństwem $p(1-p)^k$, $p=0{,}7$) jest
-mutowany albo, z prawdopodobieństwem 0,2, krzyżowany ze zwycięzcą drugiego
-turnieju przez wymianę losowych poddrzew. Mutacje zmieniają stałą, operator
-(z zachowaniem arności) lub liść, zastępują poddrzewo nowym, wstawiają albo
-usuwają węzeł. Potomek zastępuje najstarszego członka populacji. Iteracja
-składa się z tylu cykli, ile osobników ma populacja; konfigurowalne są
-rozmiar populacji, liczba iteracji, ziarno, budżet czasu i docelowa strata.
-Dla ustalonego ziarna i bez limitu czasu przebieg jest deterministyczny.
-Wartość $p=0{,}7$ wybrano doświadczalnie: przy $p=0{,}9$ populacja
-przedwcześnie zbiegała do wzoru $t\,(v_0-c)$ i nie odtwarzała ruchu pionowego
-dla żadnego z trzech ziaren.
+Wyszukiwanie realizuje \emph{regularized evolution}~\cite{real}. Populacja początkowa
+składa się z losowych drzew o rozmiarze z zakresu $[1,7]$. W każdym cyklu zwycięzca
+turnieju (8 różnych osobników, $k$-ty najlepszy wygrywa z prawdopodobieństwem
+$p(1-p)^k$, $p=0{,}7$) jest mutowany albo, z prawdopodobieństwem 0,2, krzyżowany ze
+zwycięzcą drugiego turnieju przez wymianę losowych poddrzew. Mutacje zmieniają stałą,
+operator (z zachowaniem arności) lub liść, zastępują poddrzewo nowym, wstawiają albo
+usuwają węzeł. Potomek zastępuje najstarszego członka populacji. Dla ustalonego ziarna
+i bez limitu czasu przebieg jest deterministyczny. Wartość $p=0{,}7$ wybrano
+doświadczalnie: przy $p=0{,}9$ populacja przedwcześnie zbiegała do wzoru $t\,(v_0-c)$.
 
-Stałe są optymalizowane przez przeszukiwanie kolejnych współrzędnych. Dla
-stałej $c_i$ obliczane są straty w punktach $c_i\pm h_i$, a gdy trzy wartości
-tworzą funkcję wypukłą, także w wierzchołku paraboli
+Wersje v3 i v4 rozszerzają ten schemat o cztery elementy wprowadzone na podstawie
+pomiarów (rozdz.~\ref{sec:iterations}; v4 różni się od v3 tylko szybkością obliczeń):
+\begin{itemize}
+\item \textbf{Upraszczanie potomków:} poddrzewa bez zmiennych są zwijane do stałej,
+  a tożsamości $x-x=0$, $x/x=1$, $x\cdot1=x$, $x+0=x$ skracają wzór.
+\item \textbf{Adaptacyjna kara złożoności} (jak w PySR): w turnieju strata osobnika
+  jest mnożona przez $\exp(10\,f_c)$, gdzie $f_c$ to udział osobników o tej samej
+  złożoności w populacji, więc nadreprezentowane rozmiary przegrywają.
+\item \textbf{Optymalizacja stałych metodą BFGS} (Broyden--Fletcher--Goldfarb--Shanno)
+  dla 15\% potomków, z gradientem z różnic centralnych i przeszukiwaniem liniowym
+  z połowieniem kroku; pozostały budżet (łącznie 200 ocen) wykorzystuje
+  przeszukiwanie współrzędnych opisane niżej.
+\item \textbf{Model wysp:} 4 populacje po 32 osobniki ewoluują kolejno i zapisują
+  wyniki do wspólnego hall of fame; po każdej iteracji wyspa zastępuje 5\% osobników
+  kopiami losowych wpisów frontu Pareta (migracja).
+\end{itemize}
+Kod pętli to klasa \texttt{Search}, której metoda \texttt{run()} wywołuje kolejne kroki
+algorytmu (\texttt{initialize\_islands}, \texttt{run\_iteration}, \texttt{cycle},
+\texttt{migrate}, \texttt{finish}); przy jednej wyspie bez nowych elementów
+zachowanie jest identyczne z wersją v1.
+
+Przeszukiwanie współrzędnych (jedyna metoda w v1) zmienia po jednej stałej $c_i$:
+obliczane są straty w punktach $c_i\pm h_i$, a gdy trzy wartości tworzą funkcję
+wypukłą, także w wierzchołku paraboli
 \[
 c^* = c_i - h_i\,\frac{L_+ - L_-}{2\,(L_+ - 2L_0 + L_-)}.
 \]
-Przyjmowany jest najlepszy punkt, a krok przyjmuje długość wykonanego ruchu;
-brak poprawy zmniejsza krok o połowę. Dla współczynnika występującego liniowo
-przy stracie MSE parabola jest dokładna, dlatego test na ustalonym wzorze
-$a x + b$ odtwarza $a=2{,}5$ i $b=0{,}75$ z dokładnością $10^{-9}$ niezależnie
-od losowego wyszukiwania. Optymalizowane jest 5\% potomków oraz, po każdej
-iteracji, wpisy hall of fame, dopóki ich strata się poprawia.
+Przyjmowany jest najlepszy punkt, a krok przyjmuje długość wykonanego ruchu; brak
+poprawy zmniejsza krok o połowę. Dla współczynnika występującego liniowo przy stracie
+MSE parabola jest dokładna; test odtwarza $a=2{,}5$ i $b=0{,}75$ we wzorze $ax+b$
+z dokładnością $10^{-9}$, a BFGS odtwarza cztery sprzężone stałe wzoru
+$2e^{-0{,}3t}\cos(3t+0{,}5)$ z dokładnością $10^{-6}$. Po każdej iteracji optymalizowane
+są też wpisy hall of fame, dopóki ich strata się poprawia.
 
 Hall of fame przechowuje najlepszy wzór dla każdej złożoności (liczby węzłów)
 i na końcu jest zawężany do frontu Pareta. Model jest wybierany na danych
 walidacyjnych jako najprostszy wzór frontu o stracie nie większej niż
 $\max(1{,}05\,L_{\min},\ 10^{-12} L_1)$, gdzie $L_1$ to strata najprostszego wzoru;
 drugi wyraz traktuje straty na poziomie błędów zaokrągleń jako równe.
-Wybór czystego minimum prowadził do wzorów o złożoności 13--19 dla sprężyny.
 
 \subsection{Konfigurowalność i ograniczenia}
 Konfiguracja wyszukiwania zawiera jedynie nazwy operatorów i funkcji straty
@@ -201,43 +242,55 @@ nieskończoną stratę dla drzew niedopuszczalnych, więc nie przesuwa wykładni
 poza limit. Niespójna konfiguracja, np.\ nieznany operator, operator o złej
 arności lub limit dla operatora spoza zbioru, jest odrzucana przed startem.
 
-\subsection{Szablony wyrażeń i dozwolone zmienne}
-Klasa \texttt{ExpressionTemplate} pozwala zadać stałą strukturę zewnętrzną
-z dokładnie jednym symbolem zastępczym (np.\ \texttt{+( *(v0, t), f )}),
-w miejsce którego wyszukiwanie ewolucyjne uczy jedno poddrzewo. Struktura
-zewnętrzna --- łącznie ze swoimi stałymi --- pozostaje niezmienna, natomiast
-operatory mutacji, krzyżowania i optymalizator stałych działają wyłącznie na
-uczonym poddrzewie. Funkcja \texttt{subtree\_constraints} wylicza pozostały
-budżet rozmiaru, głębokości oraz limitów argumentów operatorów otaczających
-symbol zastępczy, dzięki czemu każde dopuszczalne poddrzewo tworzy dopuszczalne
-wyrażenie całkowite. Pole \texttt{SearchOptions::variables} ogranicza zbiór
-zmiennych dostępnych dla uczonego poddrzewa, podczas gdy struktura zewnętrzna
-może korzystać z dowolnych kolumn zbioru danych i zarejestrowanych operatorów.
-Funkcja \texttt{parse\_expression} odtwarza drzewo z zapisu prefiksowego
-\texttt{to\_string()}. Program \texttt{sr\_template} demonstruje wyszukiwanie
-z szablonem dla rzutu pionowego (uczenie członu grawitacji zależnego tylko od
-$t$) oraz oscylatora (stała amplituda $1{,}5$).
+\subsection{Szablon wyrażenia i dozwolone zmienne}
+Szablon ustala zewnętrzną strukturę wzoru, w której zmienna zastępcza $f$
+oznacza jedno uczone poddrzewo; odpowiada to \texttt{TemplateExpressionSpec}
+z PySR z jednym podwyrażeniem. Przykładowo dla ruchu pionowego szablon
+$v_0 t + f(t)$ zakłada znaną część kinematyczną i pozostawia do odkrycia
+wpływ grawitacji. Podczas wyszukiwania kandydaci przechowują wyłącznie
+poddrzewo $f$: mutacje, krzyżowanie, ograniczenia złożoności oraz jawna lista
+dozwolonych zmiennych (\texttt{SearchOptions::variables}) działają tylko na nim,
+więc część zewnętrzna i jej stałe nie mogą się zmienić z konstrukcji. Strata
+jest liczona dla pełnego wzoru, a wyniki (front Pareta, populacja, wybrany model)
+zawierają pełne wzory; metoda \texttt{match} odzyskuje z nich poddrzewo.
+Zmienna zastępcza może wystąpić wielokrotnie i oznacza wtedy to samo poddrzewo.
+Szablon bez zmiennej zastępczej, z nieznaną zmienną lub niezarejestrowanym
+operatorem jest odrzucany przed startem. Szablon można zapisać tekstowo:
+funkcja \texttt{parse\_expression} odtwarza drzewo z zapisu prefiksowego
+\texttt{to\_string()}, np.\ \texttt{+(*(v0, t), f)}.
+
+\subsection{Narzędzie pomiarowe}
+Program \texttt{sr\_benchmark} zapisuje zamrożoną listę uruchomień
+(\texttt{plan.csv}), wykonuje uruchomienia C++, mikropomiar obliczania wyrażeń
+oraz porównanie. Adapter \texttt{run\_pysr.py} czyta ten sam plan i zapisuje
+wyniki w identycznym formacie: podsumowanie oraz predykcje na zbiorze testowym.
+Wszystkie metryki obu systemów są liczone tym samym kodem C++ na podstawie
+wyeksportowanych predykcji, a tabele w tym raporcie są generowane automatycznie.
+Python służy wyłącznie do uruchamiania PySR.
 
 \subsection{Testy}
 Testy obejmują: odczyt i zapis CSV, generowanie danych, wartości wzorcowe
-wyrażeń, własne funkcje i straty, edycję drzew, parser wyrażeń, przypadki
-graniczne operatora \texttt{pow} (w tym $(-8)^{1/3}$, $0^{-1}$ i przepełnienie),
-każdą regułę ograniczeń dokładnie na granicy i jeden krok za nią, niepoprawne
-konfiguracje (w tym szablonów i zmiennych), optymalizację stałych, szablony
-wyrażeń oraz przebieg wyszukiwania. Test
+wyrażeń, własne funkcje i straty, edycję drzew, przypadki graniczne
+operatora \texttt{pow} (w tym $(-8)^{1/3}$, $0^{-1}$ i przepełnienie), każdą regułę
+ograniczeń dokładnie na granicy i jeden krok za nią, 27 niepoprawnych
+konfiguracji, optymalizację stałych, przebieg wyszukiwania, parser wyrażeń oraz szablon. Test
 własności dla 10 ziaren sprawdza, że wszystkie wygenerowane drzewa i wszyscy
 potomkowie 4000 kroków wariacji są poprawne strukturalnie i dopuszczalni,
 a część surowych propozycji narusza limity, co potwierdza, że są one aktywne.
 Testy wyszukiwania sprawdzają powtarzalność dla ustalonego ziarna, trzy reguły
 zatrzymania, kształt frontu Pareta, dopuszczalność populacji końcowej oraz
 odtworzenie wzoru sprężyny o złożoności 5 z testowym MSE poniżej $10^{-20}$
-na nowych danych. CTest uruchamia trzy programy testowe (\texttt{sr\_tests},
-\texttt{sr\_search\_tests}, \texttt{sr\_template\_tests}) oraz programy
-przykładowe i benchmarkowe. Kod kompiluje się bez ostrzeżeń przy \texttt{-Wall},
-\texttt{-Wextra}, \texttt{-Wpedantic}, \texttt{-Wconversion} i \texttt{-Wshadow}.
+na nowych danych. Test szablonu sprawdza, że obserwator widzi wyłącznie zmiany
+poddrzewa bez niedozwolonej zmiennej $v_0$, a każdy wynik zachowuje strukturę
+zewnętrzną. CTest uruchamia trzy programy testowe, siedem programów przykładowych
+oraz cały potok pomiarowy z budżetem 0,05\,s. Skrypt
+\texttt{check\_clean\_build.sh} buduje i testuje zatwierdzoną wersję
+w czystym katalogu. Kod kompiluje się bez ostrzeżeń przy \texttt{-Wall},
+\texttt{-Wextra}, \texttt{-Wpedantic}, \texttt{-Wconversion} i \texttt{-Wshadow},
+a testy przechodzą również z AddressSanitizer i UndefinedBehaviorSanitizer.
 
 \section{Dane i metodologia oceny}
-Wykorzystane zostaną trzy syntetyczne zależności fizyczne:
+Wykorzystano trzy syntetyczne zależności fizyczne:
 \begin{align*}
  F(x) &= 2.5x + 0.75, & x &\in [-2,2]\ \mathrm{m},\\
  h(t,v_0) &= v_0t - 4.905t^2, & t &\in [0,2]\ \mathrm{s},\quad v_0\in[12,20]\ \mathrm{m/s},\\
@@ -250,12 +303,76 @@ Wariant zaszumiony zachowuje te same wejścia i dodaje do celu szum
 gaussowski o odchyleniu $\sigma = 0.01\,\mathrm{std}(y_{\mathrm{train,clean}})$.
 Zapis CSV i manifest zawierają dane oraz parametry generowania.
 
-Plan końcowy przewiduje 36 uruchomień: trzy zależności, dwa warianty danych,
-trzy ziarna wyszukiwania i dwa systemy, z budżetem 90 sekund na wyszukiwanie.
-Operatory, precyzja, limity złożoności, dane i zasoby CPU będą jednakowe.
-Koszt startu i JIT zostanie oddzielony od wyszukiwania. Wzór zostanie wybrany
-na danych walidacyjnych, a oceniony na testowych; raport obejmie błąd,
-złożoność, czas i nieudane uruchomienia.
+Ponieważ trzy zależności z planu okazały się łatwe dla obu systemów, dodaliśmy zestaw
+rozszerzony: dziewięć zależności wzorowanych na zbiorze Feynmana~\cite{aifeynman}
+(z niego pochodzą m.in.\ rozkład Gaussa, masa relatywistyczna, prawo Coulomba,
+równanie soczewki i gaz doskonały) o rosnącej trudności:
+gaz doskonały $8{,}314\,nT/V$, soczewka $d_1d_2/(d_1+d_2)$, energia
+$m(v^2/2+9{,}81h)$, prawo Coulomba $8{,}99\,q_1q_2/r^2$, zasięg rzutu
+$v^2\sin(2\theta)/9{,}81$, masa relatywistyczna $m_0/\sqrt{1-v^2}$, rozkład Gaussa
+$e^{-x^2/2}/\sqrt{2\pi}$, drgania tłumione $2e^{-0{,}3t}\cos(3t+0{,}5)$ i rezonans
+$F_0/\sqrt{(4-w^2)^2+(0{,}5w)^2}$, każda bez szumu oraz z szumem 1\% i 10\%.
+Zakresy zmiennych i operatory podaje \texttt{data/SPEC.md}.
+
+\subsection{Protokół porównania}
+Zestaw podstawowy obejmuje 36 uruchomień: trzy zależności, dwa warianty danych,
+trzy ziarna wyszukiwania (0, 1, 2) i dwa systemy, każde z budżetem 90\,s. Zestaw
+rozszerzony obejmuje 270 uruchomień (dziewięć zależności, trzy poziomy szumu, pięć ziaren,
+dwa systemy) po 60\,s; limit rozmiaru wynosi tu 25, głębokości 10. W zestawie
+podstawowym uruchomienia wykonywane są kolejno na jednym rdzeniu, w rozszerzonym
+trzy procesy C++ i trzy procesy PySR działają jednocześnie, każdy na osobnym rdzeniu
+fizycznym, więc oba systemy pracują w tych samych warunkach.
+Oba systemy czytają tę samą listę uruchomień i otrzymują identyczne dane
+i podziały, operatory ($+,-,\times,/$, dla oscylatora także $\cos$), funkcję
+straty MSE, limity złożoności (rozmiar 20, głębokość 8) oraz precyzję
+\texttt{double}/Float64. Każdy proces jest przypięty do jednego logicznego
+rdzenia (\texttt{taskset}), a Julia i biblioteki BLAS działają w jednym wątku.
+Pozostałe parametry mają wartości domyślne danego systemu: PySR ewoluuje
+31~populacji po 27~osobników w trybie szeregowym z \texttt{deterministic=True},
+implementacja C++ jedną populację 64~osobników (v1, v2) albo 4 wyspy po 32 osobniki
+(v3, v4). Porównywany jest więc PySR w typowej konfiguracji, a nie jego wersja okrojona do
+jednej populacji.
+
+Ustawienia implementacji C++ dobieraliśmy wyłącznie na osobnych danych
+deweloperskich (inne ziarno generowania danych) i innych ziarnach wyszukiwania
+(100--105), z budżetem 15\,s i 81--162 uruchomieniami na konfigurację; dopiero wybraną
+konfigurację mierzyliśmy na zadaniach testowych.
+
+Każde uruchomienie wykorzystuje cały budżet. Czas działania mierzymy jako
+\emph{czas do celu}: chwilę, w której najlepsza strata treningowa po raz pierwszy
+spadła do progu $10^{-10}\,\mathrm{Var}(y_{\mathrm{train}})$ dla danych czystych
+albo $1{,}5\,\sigma^2$ dla danych zaszumionych. Taki próg osiąga w praktyce
+tylko wzór (prawie) dokładny. W C++ czas zapisuje obserwator wyszukiwania,
+który nie wpływa na jego przebieg, a w PySR funkcja
+\texttt{early\_stop\_condition}, która zapisuje czas i zawsze zwraca fałsz.
+Oba czasy liczone są od wywołania \texttt{fit}. Import Pythona i Julii oraz
+kompilacja JIT (rozgrzewka na osobnym modelu) są mierzone osobno i nie wchodzą
+do czasu wyszukiwania. Wcześniejsza wersja protokołu zatrzymywała wyszukiwanie
+po osiągnięciu progu, lecz zamrażała wtedy pierwszy, często rozbudowany wzór;
+pełny budżet pozwala obu systemom go uprościć.
+
+Wzór jest wybierany w obu systemach tą samą regułą (najprostszy wpis frontu
+Pareta o MSE walidacyjnym nie większym niż $1{,}05$ minimum), a następnie
+oceniany raz na zbiorze testowym. Poza testowym MSE obliczamy znormalizowany
+błąd względem wartości bez szumu,
+\[
+\mathrm{NMSE}_{\mathrm{true}} = \frac{\frac1n\sum_i (\hat y_i - y_i^{\mathrm{clean}})^2}{\mathrm{Var}(y^{\mathrm{clean}})},
+\]
+możliwy dzięki temu, że zbiory czyste i zaszumione mają te same wejścia.
+Zależność uznajemy za odtworzoną, gdy
+$\mathrm{NMSE}_{\mathrm{true}}\le10^{-5} + 0{,}1\,\sigma^2/\mathrm{Var}(y^{\mathrm{clean}})$,
+gdzie $\sigma^2$ to wariancja szumu w zbiorze testowym; bez szumu próg wynosi
+$10^{-5}$. Drugi składnik uwzględnia błąd estymacji stałych przy silnym szumie.
+Czas do celu podsumowujemy tylko dla uruchomień, które odtworzyły zależność,
+ponieważ przy szumie 10\% próg straty może osiągnąć także wzór przybliżony.
+Nieudane uruchomienia są zapisywane ze statusem i komunikatem, a nie pomijane.
+Porównanie parami zestawia uruchomienia obu systemów z tym samym zadaniem i ziarnem:
+wygrywa system, który jako jedyny odtworzył zależność; gdy odtworzyły oba --- ten, który
+osiągnął próg co najmniej 10\% szybciej; gdy żaden --- ten o co najmniej dwukrotnie
+mniejszym $\mathrm{NMSE}_{\mathrm{true}}$; w pozostałych przypadkach jest remis.
+Istotność ocenia dwustronny test znaków na parach rozstrzygniętych.
+Dodatkowo mikropomiar mierzy czas obliczenia trzech prawdziwych wzorów na
+256 wierszach w obu bibliotekach.
 
 \section{Wyniki}
 \subsection{Kontrole obliczeń}
@@ -265,92 +382,358 @@ na zaszumionym zbiorze testowym daje MSE $1.95\cdot 10^{-3}$, zgodne z wariancj�
 dodanego szumu $\sigma^2 = 2.16\cdot 10^{-3}$. Są to kontrole obliczeń,
 a nie wyniki automatycznego odkrycia wzoru.
 
-\subsection{Mikrobenchmark obliczania wyrażeń}
-Program \texttt{sr\_benchmark} porównuje rekurencyjny interpreter \texttt{evaluate}
-z jednorazową kompilacją do programu postfiksowego \texttt{predict} dla
-2048 wierszy i 200 powtórzeń (kompilacja GCC~15.2.0 z flagą \texttt{-O2}).
-\begin{center}
-\begin{tabular}{lrrrrr}
+\subsection{Szablon wyrażenia}
+Program \texttt{sr\_template} uruchamia dwa szablony na danych fizycznych
+(256 punktów treningowych, 40 iteracji na 4 wyspach). Dla ruchu pionowego z szablonem
+$v_0t + f(t)$ i listą zmiennych $\{t\}$ uczone poddrzewo to
+$f = -4{,}905\,t\cdot t$, a testowe MSE wynosi 0. Dla oscylatora z szablonem
+$1{,}5\cos(f(t))$ wyszukiwanie znajduje $f = (t + t) + 0{,}3$, czyli fazę $2t+0{,}3$,
+z testowym MSE równym 0. Operator $\cos$ występuje tylko w części
+zewnętrznej i nie należy do zbioru operatorów wyszukiwania. Wszystkie wpisy
+frontu Pareta i wszyscy członkowie populacji końcowej zachowują strukturę
+zewnętrzną, a ich poddrzewa używają wyłącznie zmiennej $t$.
+
+\subsection{Cztery iteracje porównania z PySR}\label{sec:iterations}
+Pomiary iteracji 1--3 wykonano 13 grudnia, a iteracji 4 w nocy na 14 grudnia 2026, na
+procesorze Intel Core i7-10750H, GCC~15.2 w trybie Release, PySR~2.7.2,
+SymbolicRegression.jl~2.7.2 i Julii~1.13.2. Każdą iterację zmierzono w obu zestawach;
+PySR uruchamiano za każdym razem ponownie. Tabela~\ref{tab:iterations} zestawia wyniki,
+tabele~\ref{tab:summary}--\ref{tab:pairs} pokazują szczegóły iteracji końcowej (4),
+opisanej w podrozdziale~\ref{sec:profiling}.
+
+\begin{table}[ht]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
 \toprule
-Wyrażenie & Rozmiar & \texttt{evaluate} [ms] & \texttt{predict} [ms] & \texttt{predict} [ns/wiersz] & Przyspieszenie \\
+& v1 & v2 & v3 & v4 \\
 \midrule
-\texttt{spring\_5}     &  5 &  35{,}92 &  5{,}22 &  12{,}75 & 6{,}88$\times$ \\
-\texttt{oscillator\_8} &  8 &  66{,}04 & 32{,}39 &  79{,}07 & 2{,}04$\times$ \\
-\texttt{poly\_15}      & 18 & 123{,}82 & 61{,}76 & 150{,}79 & 2{,}00$\times$ \\
-\texttt{deep\_19}      & 18 & 107{,}11 & 47{,}48 & 115{,}91 & 2{,}26$\times$ \\
+Podstawowy: odtworzono C++ / PySR (z 18) & 18 / 18 & 18 / 18 & 18 / 18 & 18 / 18 \\
+Rozszerzony: odtworzono C++ (z 135) & 101 & 113 & 126 & \textbf{130} \\
+Rozszerzony: odtworzono PySR (z 135) & 122 & 121 & 123 & 125 \\
+Rozszerzony: porównania parami C++ : PySR & 37 : 92 & 67 : 58 & 92 : 36 & \textbf{119 : 14} \\
+Test znaków $p$ & $1{,}4\cdot10^{-6}$ & 0,47 & $7{,}9\cdot10^{-7}$ & $6{,}4\cdot10^{-22}$ \\
+Rozszerzony: mediana czasu C++ / PySR [s] & 4,29 / 2,14 & 2,56 / 1,71 & 1,83 / 1,91 & 0,63 / 1,82 \\
 \bottomrule
 \end{tabular}
-\end{center}
-Kompilacja do programu postfiksowego eliminuje powtarzane wyszukiwanie nazw
-operatorów i zmiennych, przyspieszając obliczanie 2{,}0--6{,}9 razy.
+\caption{Iteracje implementacji C++ na tle PySR. Czasy dotyczą zestawu rozszerzonego,
+w którym oba systemy działały jednocześnie.}
+\label{tab:iterations}
+\end{table}
 
-\subsection{Porównanie C++23 i PySR (36 uruchomień, budżet 90\,s)}
-Przeprowadzono pełną serię 36 uruchomień (\texttt{baseline/run\_benchmark.py})
-na zamrożonych zbiorach danych z \texttt{artifacts/data}: 3 zależności $\times$
-2 warianty $\times$ 3 ziarna (0--2) $\times$ 2 silniki, z budżetem 90\,s na
-jednym wątku CPU, precyzją \texttt{Float64}, jedną populacją, limitami
-\texttt{max\_size=20}, \texttt{max\_depth=8} oraz identycznymi operatorami
-($+,-,\times,/$ oraz $\cos$ dla oscylatora). Dla PySR~2.7.2
-(SymbolicRegression.jl~2.7.2, Julia~1.11.9, Python~3.13) oddzielono koszt
-importu (7{,}74\,s) oraz jednorazowej kompilacji JIT (33{,}95\,s dla
-$+,-,\times,/$ oraz 2{,}90\,s dla $\cos$) od czasu wyszukiwania (90{,}04--90{,}55\,s);
-dla \texttt{sr\_search} czas startu wynosi 0\,s, a czas wyszukiwania 90{,}00\,s.
-Wszystkie 36 uruchomień zakończyło się poprawnie (\texttt{status=ok}).
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{iterations_recovered.pdf}\\[-1mm]{\small (a) odtworzone zależności}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{iterations_duels.pdf}\\[-1mm]{\small (b) porównania parami}
+\end{minipage}
+\caption{Cztery iteracje na tle PySR w zestawie rozszerzonym: (a) liczba odtworzonych zależności
+(pas: wyniki PySR z czterech pomiarów), (b) porównania parami z wynikiem testu znaków.}
+\label{fig:iterations}
+\end{figure}
 
-\begin{center}
-\begin{tabular}{llcccc}
+\paragraph{Iteracja 1.} W zestawie podstawowym oba systemy odtworzyły wszystkie
+zależności ze wzorami o minimalnej złożoności (5, 7 i 8 węzłów). W zestawie rozszerzonym
+PySR był wyraźnie lepszy: 122 wobec 101 odtworzonych zależności i 92 do 37 porównań
+parami. Analiza nieudanych uruchomień wskazała cztery przyczyny. (1) Rozdęte przybliżenia:
+dla soczewki C++ zwracał wzory z 19 węzłów zamiast 7, ponieważ nic nie premiowało
+krótszych wzorów. (2) Sprzężone stałe: w drganiach tłumionych cztery stałe zależą od
+siebie, a przeszukiwanie współrzędnych zmienia je po jednej. (3) Wolne obliczanie:
+mikropomiar wykazał 12--34\,ns na wiersz wobec 4--13\,ns w Julii. (4) Pojedyncza
+populacja zbiegająca do lokalnego optimum.
+
+\paragraph{Iteracja 2.} Obliczanie kolumnami, upraszczanie, adaptacyjna kara złożoności
+i BFGS (przyczyny 1--3) zwiększyły liczbę ocenianych kandydatów 4--7-krotnie
+i dały 113 odtworzonych zależności; porównania parami 67 do 58 ($p=0{,}47$) oznaczają
+remis. Najbardziej poprawiła się soczewka (8 $\to$ 15) i masa relatywistyczna
+(5 $\to$ 11). Rezonans spadł jednak z 12 do 5: powtórzenie na danych deweloperskich
+(11 z 15) pokazało, że to rozrzut pojedynczej populacji, a nie systematyczny błąd.
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{laws_v1.pdf}\\[-1mm]{\small (a) iteracja 1}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{laws_v2.pdf}\\[-1mm]{\small (b) iteracja 2}
+\end{minipage}
+\caption{Odtworzone zależności zestawu rozszerzonego (z 15 uruchomień każdej) w iteracjach 1 i 2
+na tle PySR mierzonego w tej samej serii.}
+\label{fig:laws12}
+\end{figure}
+
+\paragraph{Iteracja 3.} Model wysp (przyczyna 4) na danych deweloperskich zwiększył
+liczbę odtworzonych zależności ze 116 do 145 na 162 (8 wysp: 144; rysunek~\ref{fig:islands}). Na zadaniach
+testowych C++ odtworzył 126 ze 135 zależności wobec 123 dla PySR i wygrał 92 do 36
+porównań parami, przy każdym poziomie szumu (33:10, 30:14, 29:12). C++ osiągał próg
+szybciej dla siedmiu z dziewięciu zależności (rysunek~\ref{fig:laws3}b); PySR był
+szybszy dla rozkładu Gaussa i rezonansu oraz częściej odtwarzał drgania tłumione
+(14 wobec 12) i rezonans (13 wobec 12). Połowę zadań C++ rozwiązał w ciągu 2,0\,s,
+PySR w ciągu 3,4\,s; do końca budżetu 93\% wobec 91\%.
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{laws_v3.pdf}\\[-1mm]{\small (a) odtworzone zależności}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{time_per_law_v3.pdf}\\[-1mm]{\small (b) czas do celu}
+\end{minipage}
+\caption{Iteracja 3, zestaw rozszerzony: (a) odtworzone zależności, (b) mediana czasu do celu
+(oś logarytmiczna, tylko uruchomienia, które odtworzyły zależność).}
+\label{fig:laws3}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.49\textwidth]{islands_dev.pdf}
+\caption{Dobór liczby wysp na danych deweloperskich (162 uruchomienia po 15\,s na konfigurację).}
+\label{fig:islands}
+\end{figure}
+
+\subsection{Iteracja 4: profilowanie}\label{sec:profiling}
+Po iteracji 3 zmierzyliśmy, gdzie wyszukiwanie zużywa czas procesora. Profil zebrano
+programem \texttt{perf record} z próbkowaniem stosu wywołań (rozwijanie DWARF, około
+1000 próbek na sekundę) dla każdej z dziewięciu zależności zestawu rozszerzonego (dane
+bez szumu, ziarno 0, 5\,s na jednym rdzeniu; skrypt \texttt{scripts/profile/profile.sh}).
+Rysunek~\ref{fig:flame3} przedstawia go jako wykres płomieniowy (\emph{flame graph})
+obrócony o 90 stopni: kolumny to kolejne poziomy wywołań, a wysokość bloku to udział
+w czasie procesora. Aż 74\% czasu przypada na optymalizację stałych, która oblicza
+funkcję straty do 200 razy dla jednego drzewa. W niej widać trzy wąskie gardła:
+\begin{enumerate}
+\item sprawdzanie skończoności wyników (19\%): raport kompilatora
+(\texttt{-fopt-info-vec}) pokazał, że pętla \texttt{require\_finite} nie była
+wektoryzowana, a ponadto stanowiła osobny przebieg po kolumnie po każdym węźle;
+\item kopiowanie drzewa przy każdej próbie stałych (\texttt{with\_constants},
+17\% razem z przydziałem pamięci);
+\item skalarne funkcje $\cos$, $\exp$ i $\sin$ biblioteki libm (11\%), które liczą
+jedną liczbę na wywołanie.
+\end{enumerate}
+Odpowiednie poprawki to: warunek $|x| \le \mathrm{DBL\_MAX}$ liczony jako flaga
+całkowitoliczbowa w tej samej pętli, która zapisuje wartości węzła (kompilator ją
+wektoryzuje, a dla libmvec sprawdzenie odbywa się na rejestrach AVX2); kompilacja
+drzewa raz na optymalizację z podmianą samych stałych; funkcje libmvec. Dwie pierwsze
+poprawki nie zmieniają wyników: wszystkie pliki wyjściowe programów przykładowych
+i wyszukiwań kontrolnych są identyczne bit w bit z wersją v3. Funkcje libmvec mają błąd
+do 4~ulp zamiast poniżej 1~ulp, więc przebieg wyszukiwania może się nieznacznie różnić.
+
+Tabela~\ref{tab:profile} przelicza profile na czas jednej oceny funkcji straty
+(liczba próbek podzielona przez liczbę ocen w tych samych uruchomieniach). Udziały na
+wykresie płomieniowym mogą mylić: sprawdzanie skończoności spadło z 23\% tylko do 16\%
+czasu, bo pozostałe części także przyspieszyły, choć w sekundach jest ponad cztery razy
+szybsze. Profil po zmianach (rysunek~\ref{fig:flame4}) nie zawiera już kopiowania drzew,
+a największą część czasu zajmuje właściwa praca: pętle arytmetyczne i obliczanie straty.
+Na rysunku~\ref{fig:throughput} pokazano liczbę ocen funkcji straty na sekundę dla
+każdej zależności (pomiary naprzemienne, lepszy z dwóch przebiegów): v4 wykonuje ich
+2,6--4,0 razy więcej niż v3; bez libmvec 1,5--2,8 razy (z wynikami identycznymi jak v3),
+a samo połączenie sprawdzania skończoności z obliczaniem dało 8--17\%.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{lrrr}
 \toprule
-Zależność & Wariant & Silnik & Odtw.\ & Złożoność & Testowe MSE (zakres) \\
+Część obliczeń & v3 [µs] & v4 [µs] & zmiana \\
 \midrule
-Sprężyna & bez szumu & C++23 & 3/3 & 5 & $0$ \\
-Sprężyna & bez szumu & PySR  & 3/3 & 5 & $0$ \\
-Sprężyna & z szumem  & C++23 & 3/3 & 5 & $1{,}087\cdot 10^{-3}$ \\
-Sprężyna & z szumem  & PySR  & 3/3 & 5--7 & $1{,}087\cdot 10^{-3}$ \\
-Ruch pionowy & bez szumu & C++23 & 3/3 & 7 & $1{,}62\cdot 10^{-30}$ \\
-Ruch pionowy & bez szumu & PySR  & 3/3 & 9 & $0$ \\
-Ruch pionowy & z szumem  & C++23 & 3/3 & 7 & $1{,}949\cdot 10^{-3}$ \\
-Ruch pionowy & z szumem  & PySR  & 3/3 & 9 & $1{,}966\cdot 10^{-3}$ \\
-Oscylator & bez szumu & C++23 & 3/3 & 8 & $0$ -- $1{,}52\cdot 10^{-29}$ \\
-Oscylator & bez szumu & PySR  & 3/3 & 8--12 & $7{,}69\cdot 10^{-28}$ -- $8{,}55\cdot 10^{-27}$ \\
-Oscylator & z szumem  & C++23 & 3/3 & 8 & $1{,}094\cdot 10^{-4}$ \\
-Oscylator & z szumem  & PySR  & 3/3 & 8--18 & $1{,}100\cdot 10^{-4}$ -- $1{,}152\cdot 10^{-4}$ \\
+sprawdzanie skończoności (inf/NaN) & 1,40 & 0,32 & $-77\%$ \\
+kopiowanie drzewa przy próbie stałych & 1,21 & 0,02 & $-99\%$ \\
+funkcje jednoargumentowe ($\cos$, $\exp$, $\sin$, \dots) & 0,91 & 0,28 & $-70\%$ \\
+pętle arytmetyczne ($+,-,\times,/$) & 0,71 & 0,52 & $-28\%$ \\
+pozostałe (ewolucja, strata, BFGS, \dots) & 1,87 & 0,91 & $-52\%$ \\
+\midrule
+razem na jedną ocenę & 6,10 & 2,03 & $-67\%$ \\
 \bottomrule
 \end{tabular}
-\end{center}
+\caption{Czas procesora na jedną ocenę funkcji straty według profilu \texttt{perf}
+(9 zależności $\times$ 5\,s, jeden rdzeń).}
+\label{tab:profile}
+\end{table}
 
-Przy pełnym budżecie 90\,s oba silniki odtworzyły wszystkie trzy zależności
-w każdym z 18 uruchomień. Różnice złożoności wynikają z reguły wyboru modelu:
-\texttt{sr\_search} wybiera najprostszy wzór frontu Pareta w tolerancji 5\%
-od minimum walidacyjnego, utrzymując minimalną złożoność (5, 7, 8) i niższą
-wariancję na danych zaszumionych. Skrypt porównawczy PySR wybierał czyste
-minimum walidacyjne bez tolerancji oszczędności, przez co dla zaszumionego
-ruchu pionowego i oscylatora wybierał wyrażenia z dodatkowymi składnikami
-dopasowanymi do szumu (złożoność 9 zamiast 7 oraz 14--18 zamiast 8), co
-skutkowało minimalnie wyższym błędem testowym.
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{flame_v3.pdf}
+\caption{Profil iteracji 3 (wykres płomieniowy obrócony o 90 stopni). Kolory oznaczają
+trzy wąskie gardła oraz pętle arytmetyczne; szare bloki to pozostałe funkcje.}
+\label{fig:flame3}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{flame_v4.pdf}
+\caption{Profil iteracji 4. Sprawdzanie skończoności odbywa się wewnątrz pętli obliczeń
+(poziom 6), kopiowanie drzew zniknęło.}
+\label{fig:flame4}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.6\textwidth]{throughput_v4.pdf}
+\caption{Oceny funkcji straty na sekundę (jeden rdzeń, 5\,s na zależność); liczby przy
+słupkach to przyspieszenie v4 względem v3.}
+\label{fig:throughput}
+\end{figure}
+
+\paragraph{Wyniki iteracji 4.} Pełne pomiary obu zestawów powtórzono dla v4 (PySR także
+uruchomiono ponownie). W zestawie rozszerzonym C++ odtworzył 130 ze 135 zależności wobec 125
+dla PySR i wygrał 119 do 14 porównań parami ($p = 6{,}4\cdot10^{-22}$), przy każdym poziomie
+szumu (41:4, 40:4, 38:6; tabela~\ref{tab:pairs}). Mediana czasu do celu spadła z 1,83 do
+0,63\,s, podczas gdy PySR w tej samej serii potrzebował 1,82\,s (w v3: 1,91\,s). C++ osiąga
+próg szybciej dla wszystkich dziewięciu zależności, zwykle 3--7 razy, a odtwarza je równie
+często lub częściej (rysunek~\ref{fig:laws4}, tabela~\ref{tab:laws}). Najbardziej
+przyspieszyły rozkład Gaussa i rezonans, w których v3 przegrywał z PySR pod względem czasu:
+to te zależności zawierają $\exp$ i $\cos$, obsługiwane teraz przez libmvec. Odtworzone
+drgania tłumione wzrosły z 12 do 15, rezonans z 12 do 13; większa liczba ocen w tym samym
+budżecie przekłada się więc także na jakość. Rysunek~\ref{fig:speed}b pokazuje odsetek
+rozwiązanych zadań w czasie: połowę zadań C++ rozwiązuje w ciągu 0,7\,s, PySR w ciągu
+2,3\,s, 90\% odpowiednio w ciągu 14 i 33\,s, a do końca budżetu 96\% wobec 93\%. W zestawie
+podstawowym oba systemy ponownie odtworzyły 18 z 18 uruchomień, a C++ wygrał wszystkie 18
+porównań parami (v3: 13 do 4).
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{laws_v4.pdf}\\[-1mm]{\small (a) odtworzone zależności}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{time_per_law_v4.pdf}\\[-1mm]{\small (b) czas do celu}
+\end{minipage}
+\caption{Iteracja 4, zestaw rozszerzony: (a) odtworzone zależności, (b) mediana czasu do celu
+(oś logarytmiczna, tylko uruchomienia, które odtworzyły zależność).}
+\label{fig:laws4}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\input{generated/results_table.tex}
+\caption{Zestaw podstawowy, iteracja 4. Odtw.: liczba uruchomień spełniających kryterium
+odtworzenia; Cel: liczba uruchomień, w których strata treningowa osiągnęła próg;
+czas do celu: mediana wśród uruchomień, które odtworzyły zależność. $^{*}$~nie wszystkie
+uruchomienia zakończyły się poprawnie.}
+\label{tab:summary}
+\end{table}
+
+\begin{table}[ht]
+\centering\small
+\input{generated/extended/problems_table.tex}
+\caption{Zestaw rozszerzony, iteracja 4: odtworzone zależności (z 15 uruchomień) oraz
+mediany czasu do celu i złożoności.}
+\label{tab:laws}
+\end{table}
+
+\begin{table}[ht]
+\centering\small
+\input{generated/extended/head_to_head.tex}
+\caption{Zestaw rozszerzony, iteracja 4: porównania parami według poziomu szumu
+(w nawiasach wygrane przez to, że tylko jeden system odtworzył zależność).}
+\label{tab:pairs}
+\end{table}
+
+\subsection{Mikropomiar obliczania wyrażeń i szybkość wyszukiwania}
+Rysunek~\ref{fig:speed}a porównuje czas obliczenia prawdziwych wzorów na 256 wierszach.
+Obliczanie kolumnami (iteracja 2) przyspieszyło implementację C++ 2--7-krotnie; dla wzorów
+z $+,-,\times,/$ była ona szybsza od SymbolicRegression.jl, a dla wzoru z $\cos$,
+w którym dominuje czas samej funkcji, wolniejsza (15,2 wobec 11,2\,ns na wiersz).
+W iteracji 4 sprawdzanie skończoności w tej samej pętli i funkcje libmvec skróciły czas
+oscylatora do 3,2\,ns, a rzutu pionowego z 3,8 do 2,1\,ns; C++ jest teraz szybszy
+od Julii dla wszystkich trzech wzorów. Wartości PySR pochodzą z tej samej serii co v4.
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{microbenchmark.pdf}\\[-1mm]{\small (a) obliczanie wyrażeń}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{ecdf_v4.pdf}\\[-1mm]{\small (b) rozwiązane zadania w czasie}
+\end{minipage}
+\caption{(a) Czas obliczenia wyrażenia w nanosekundach na wiersz danych (jeden rdzeń, co najmniej
+2\,s na wzór). (b) Iteracja 4: odsetek ze 135 zadań zestawu rozszerzonego rozwiązanych po
+danym czasie od startu wyszukiwania.}
+\label{fig:speed}
+\end{figure}
 
 \section{Dyskusja i ograniczenia}
-Przy budżecie 90\,s na jednym wątku implementacja C++23 osiągnęła 18/18
-odtworzeń mimo celowych uproszczeń względem PySR (jedna populacja zamiast
-modelu wysp, brak wyżarzania symulowanego i uproszczeń algebraicznych,
-przeszukiwanie współrzędnych zamiast BFGS). Brak upraszczania algebraicznego
-widoczny jest w zapisie fazy oscylatora jako $t + (t + c)$, a w PySR
-przy braku tolerancji wyboru w zbędnych członach typu $t/t$ czy ułamkach
-dopasowanych do szumu. Zestaw benchmarkowy obejmuje trzy niskowymiarowe
-zależności fizyczne; dla bardziej złożonych funkcji wielowymiarowych wielopopulacyjny
-model wysp i BFGS w PySR mogą dawać wyraźniejszą przewagę.
+Zestaw podstawowy okazał się zbyt łatwy, by rozróżnić systemy: oba odtwarzają wszystkie
+trzy zależności w ułamku budżetu. Dopiero zestaw rozszerzony ujawnił różnice
+i pozwolił je kolejno usuwać. Każda zmiana wynikała z diagnozy konkretnych nieudanych
+uruchomień, a ustawienia dobierano na osobnych danych, dlatego poprawa nie jest
+dopasowaniem do zadań testowych. Największy wpływ miał model wysp: PySR zawdzięcza
+stabilność właśnie wielu populacjom, a pojedyncza populacja C++ była wrażliwa na ziarno.
 
-\section{Wnioski i odtworzenie wyników}
-Wszystkie etapy harmonogramu zostały zrealizowane: wyszukiwanie ewolucyjne,
-optymalizacja stałych, własne operatory i funkcje straty, ograniczenia
-złożoności, szablony wyrażeń z listą dozwolonych zmiennych, testy,
-mikrobenchmark, porównanie 36 uruchomień z PySR oraz raport końcowy.
-Aby odtworzyć wyniki na czystym środowisku:
+Iteracja 4 pokazała wartość profilowania. Kod oceniania był już wektoryzowany przez
+kompilator, a mimo to dwa z trzech wąskich gardeł leżały poza samym liczeniem: osobny,
+niezwektoryzowany przebieg sprawdzający skończoność oraz kopiowanie drzewa przy każdej próbie
+stałych. Bez profilu szukalibyśmy przyspieszenia w arytmetyce, która zajmowała tylko 12\%
+czasu. Ponieważ obie poprawki nie zmieniają wyników bit w bit, ich skutek dla jakości
+wynika wyłącznie z większej liczby ocen w tym samym budżecie.
+
+Wyniki mają kilka ograniczeń. Dane są syntetyczne, bez błędów systematycznych typowych dla
+pomiarów. Pomiary wykonano na jednym laptopie, który przy długim obciążeniu wszystkich
+rdzeni obniża częstotliwość z powodu temperatury; czasy porównujemy więc tylko w obrębie
+jednej serii, w której oba systemy działały jednocześnie, a nie między seriami.
+W zestawie podstawowym uruchomienia obu systemów wykonywano kolejno, dlatego jego czasy
+traktujemy jako orientacyjne; w serii v4 także czasy PySR w tym zestawie były wyraźnie
+krótsze niż w serii v3 (mediana 0,46 wobec 1,08\,s), co potwierdza, że między seriami
+można porównywać tylko wyniki względne. PySR działał w ustawieniach domyślnych; inna
+konfiguracja mogłaby zmienić wynik. Funkcje libmvec wymagają procesora x86-64 z AVX2;
+bez nich v4 korzysta ze zwykłych funkcji libm i wykonuje 1,5--2,8 razy więcej ocen niż v3. Przy budżecie czasowym wyniki nie są powtarzalne co do bitu, bo
+liczba iteracji zależy od szybkości maszyny. Pięć ziaren na zadanie pozwala ocenić
+istotność różnic w całym zestawie, ale nie dla pojedynczych zależności. Upraszczanie
+wzorów jest ograniczone do zwijania stałych i czterech tożsamości; PySR korzysta
+z pełnego systemu algebry symbolicznej.
+
+\section{Wnioski}
+Zrealizowano wszystkie funkcje przewidziane w planie: wyszukiwanie ewolucyjne,
+optymalizację stałych, hall of fame z wyborem na danych walidacyjnych, własne operatory
+i funkcje straty, ograniczenia złożoności wyrażeń i argumentów operatorów oraz szablon
+z jednym uczonym poddrzewem i listą dozwolonych zmiennych. Odpowiadając na pytania
+badawcze:
 \begin{enumerate}
-\item Kompilacja i testy: \texttt{cmake -S . -B build -DCMAKE\_BUILD\_TYPE=Release \&\& cmake --build build -j 2 \&\& ctest --test-dir build --output-on-failure} (lub kompilacja bezpośrednia przez \texttt{g++ -std=c++23 -O2}).
-\item Generowanie danych i mikrobenchmark: \texttt{sr\_generate artifacts/data} oraz \texttt{sr\_benchmark --rows 2048 --repeats 200 --output artifacts/benchmark/microbenchmark.csv}.
-\item Pokaz szablonów i wyszukiwania: \texttt{sr\_template}, \texttt{sr\_constraints}, \texttt{sr\_custom}, \texttt{sr\_search}.
-\item Porównanie 36 uruchomień: \texttt{python baseline/run\_benchmark.py --budget 90 --output artifacts/benchmark}.
+\item Implementacja C++ odtwarza wszystkie trzy zależności z planu bez szumu i z szumem
+1\%, a w końcowej wersji także 130 ze 135 przypadków trudniejszych zależności przy szumie
+do 10\%.
+\item Na zależnościach z planu jakość obu systemów jest taka sama. Na trudniejszych PySR
+był początkowo wyraźnie lepszy; po czterech iteracjach implementacja C++ odtwarza więcej
+zależności (130 wobec 125), wygrywa 119 do 14 porównań parami i osiąga próg szybciej dla
+wszystkich dziewięciu zależności.
 \end{enumerate}
+Najważniejsze okazały się: szybkie obliczanie wyrażeń, optymalizacja sprzężonych stałych,
+model wysp oraz usunięcie wąskich gardeł wskazanych przez profil. Dalsze prace mogą objąć dane eksperymentalne, równoległe wykonywanie wysp
+na wielu rdzeniach oraz pełniejsze upraszczanie wzorów.
+
+\appendix
+\section{Odtworzenie wyników}
+Wymagane są CMake $\ge 3.20$, kompilator C++23 (sprawdzono GCC~15.2),
+\texttt{taskset} oraz Python~3.12 dla PySR. Środowisko PySR i Julii jest
+instalowane lokalnie z przypiętych wersji:
+\begin{verbatim}
+uv venv --python 3.12 .venv
+uv pip sync --python .venv/bin/python baseline/requirements.lock
+scripts/check_clean_build.sh     # kompilacja i testy w czystym katalogu
+scripts/run_benchmark.sh         # podstawowy, 36 uruchomień, ok. 60 min
+scripts/run_extended.sh          # rozszerzony, 270 uruchomień, ok. 50 min
+scripts/profile/profile.sh v4    # profil perf (perf_event_paranoid <= 2)
+scripts/profile/throughput.sh out.csv 2 v3=BIN v4=BIN  # oceny/s
+\end{verbatim}
+Skrypt \texttt{run\_benchmark.sh} buduje wersję Release, generuje dane do
+\texttt{results/benchmark/data}, zapisuje plan uruchomień i plik
+\texttt{environment.txt} (commit, procesor, kompilator, skróty SHA-256 danych),
+wykonuje mikropomiar i 36 uruchomień, a następnie \texttt{sr\_benchmark compare},
+które tworzy \texttt{runs.csv}, \texttt{summary.md} oraz tabele
+\texttt{report/generated/*.tex} wczytywane przez ten raport. Zmienne
+\texttt{BUDGET}, \texttt{SEEDS} i \texttt{CPU} pozwalają zmienić budżet, ziarna
+i rdzeń. Wykresy (\texttt{report/figures/}) rysuje skrypt \texttt{scripts/plots/make\_figures.py}
+(matplotlib w osobnym środowisku \texttt{.venv-plots}) z zapisanych wyników; te same pliki
+wykorzystuje prezentacja. Pojedyncze uruchomienie można powtórzyć poleceniem
+\texttt{sr\_benchmark search PLAN DANE WYJŚCIE --only spring\_clean\_s0} lub
+\texttt{run\_pysr.py --plan PLAN --only spring\_clean\_s0}. Wyniki C++ są
+deterministyczne dla danego ziarna jedynie bez limitu czasu; przy budżecie
+czasowym liczba wykonanych iteracji, a więc i wynik, zależy od szybkości
+maszyny. To samo dotyczy PySR. W repozytorium znajdują się plan uruchomień,
+\texttt{environment.txt}, plik \texttt{runs.csv} ze wszystkimi wzorami i metrykami
+oraz \texttt{summary.md}; surowe pliki poszczególnych uruchomień (predykcje, fronty
+Pareta, logi) są dołączone do oddawanego archiwum, a dane można odtworzyć
+programem \texttt{sr\_generate} i sprawdzić skrótami SHA-256.
 
 \begin{thebibliography}{99}
 \bibitem{koza} J. R. Koza, \emph{Genetic Programming: On the Programming of

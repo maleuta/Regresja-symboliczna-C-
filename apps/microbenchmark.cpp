@@ -1,6 +1,6 @@
 // Microbenchmark for expression evaluation (recursive evaluate vs compiled predict) and constant optimization.
-#include "sr/benchmarks.hpp"
-#include "sr/search.hpp"
+#include "sr/expression.hpp"
+#include "sr/problems.hpp"
 
 #include <charconv>
 #include <chrono>
@@ -18,7 +18,7 @@
 namespace {
 
 constexpr const char* usage =
-    "Usage: sr_benchmark [--rows N] [--repeats R] [--output FILE.csv]\n"
+    "Usage: sr_microbenchmark [--rows N] [--repeats R] [--output FILE.csv]\n"
     "Measures recursive evaluate() vs compiled predict() across expression sizes.\n";
 
 std::size_t to_size(std::string_view text) {

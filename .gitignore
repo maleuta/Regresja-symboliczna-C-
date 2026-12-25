@@ -9,3 +9,14 @@ __pycache__/
 /report/*.log
 /report/*.out
 /report/*.pdf
+# IDE and assistant settings
+/.idea/
+/.vscode/
+/.claude/
+# Raw benchmark files: regenerable data, per-run outputs and logs. The aggregated results
+# (plan, environment, runs.csv, summary.md, ecdf, microbenchmark) stay in git.
+/results/**/data/
+/results/**/cpp/
+/results/**/pysr/
+/results/**/logs/
+/.venv-plots/

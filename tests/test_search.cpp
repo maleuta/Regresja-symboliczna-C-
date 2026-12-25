@@ -1,14 +1,17 @@
 // Tests for tree editing, constraints, variation operators, constant optimization and search.
-#include "sr/benchmarks.hpp"
+#include "sr/problems.hpp"
 #include "sr/constraints.hpp"
 #include "sr/search.hpp"
 #include "test_util.hpp"
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -183,6 +186,9 @@ void option_validation_tests() {
 }
 
 void predict_matches_evaluate_tests() {
+    // With scalar libm the column-wise evaluator runs exactly the arithmetic of evaluate().
+    const bool vector_math = sr::vector_math_enabled();
+    sr::use_vector_math(false);
     sr::SearchOptions options;
     options.unary_operators = {"sin", "cos", "square"};
     options.binary_operators = {"+", "-", "*", "/", "pow"};
@@ -207,6 +213,59 @@ void predict_matches_evaluate_tests() {
             check(expected_failure, "Only undefined arithmetic may fail: " + tree.to_string());
         }
     }
+    sr::use_vector_math(vector_math);
+}
+
+// Distance in units in the last place between two finite doubles of the same sign.
+std::uint64_t ulps(double a, double b) {
+    const auto x = std::bit_cast<std::int64_t>(a), y = std::bit_cast<std::int64_t>(b);
+    return x > y ? static_cast<std::uint64_t>(x - y) : static_cast<std::uint64_t>(y - x);
+}
+
+void vector_math_tests() {
+    // libmvec (when used) stays within 4 ulp of the scalar libm result on typical arguments.
+    sr::FunctionRegistry functions;
+    struct Case { sr::Operator op; double low, high; double (*exact)(double); };
+    const Case cases[] = {{sr::Operator::sin, -50, 50, [](double x) { return std::sin(x); }},
+                          {sr::Operator::cos, -50, 50, [](double x) { return std::cos(x); }},
+                          {sr::Operator::exp, -700, 700, [](double x) { return std::exp(x); }},
+                          {sr::Operator::log, 1e-300, 1e6, [](double x) { return std::log(x); }}};
+    for (const auto& c : cases) {
+        sr::Dataset data{{"x"}, {}, {}};
+        for (int i = 0; i < 4099; ++i) {  // not a multiple of four: the scalar tail runs too
+            data.inputs.push_back({c.low + (c.high - c.low) * i / 4098.0});
+            data.targets.push_back(0);
+        }
+        sr::Evaluator evaluator(functions, data);
+        const auto values = evaluator.predict(E::unary(c.op, E::variable("x")));
+        std::uint64_t worst = 0;
+        for (std::size_t r = 0; r < values.size(); ++r) {
+            const double exact = c.exact(data.inputs[r][0]);
+            worst = std::max(worst, std::abs(exact) < 1e-300 ? 0 : ulps(values[r], exact));
+        }
+        check(worst <= 4, std::string("Vector ") + std::string(sr::name(c.op)) + " within 4 ulp");
+    }
+    if (sr::vector_math_available()) {
+        sr::use_vector_math(false);
+        check(!sr::vector_math_enabled(), "Vector math can be switched off");
+        sr::use_vector_math(true);
+        check(sr::vector_math_enabled(), "Vector math can be switched on");
+    }
+
+    // compile + run with replaced constants equals predicting the tree with those constants.
+    const auto data = sr::generate_data(sr::physical_problems()[1], 16, 3);
+    sr::Evaluator evaluator(functions, data);
+    const auto tree = E::binary("+", E::binary("*", E::constant(2), E::variable(data.feature_names[0])),
+                                E::unary("cos", E::constant(0.5)));
+    const std::vector<double> replaced{-1.5, 3.0};
+    const auto expected = sr::predict(tree.with_constants(replaced), functions, data);
+    evaluator.compile(tree);
+    check(evaluator.constant_count() == 2, "Compiled constants are counted");
+    const auto values = evaluator.run(replaced);
+    check(std::vector<double>(values.begin(), values.end()) == expected, "Run with constants equals the rebuilt tree");
+    const auto own = evaluator.run();
+    check(std::vector<double>(own.begin(), own.end()) == sr::predict(tree, functions, data), "Run keeps own constants");
+    throws([&] { evaluator.run(std::vector<double>{1.0}); });
 }
 
 sr::SearchOptions constrained_options() {
@@ -279,6 +338,73 @@ void variation_property_tests() {
                            "binary operator sin"), "Arity is part of admissibility");
 }
 
+void evaluator_reuse_tests() {
+    // One Evaluator for many trees, including ones that fail midway, gives the same values as a
+    // fresh prediction for each tree: buffers are reused correctly.
+    sr::SearchOptions options;
+    options.unary_operators = {"sin", "cos", "square", "exp", "sqrt", "log"};
+    options.binary_operators = {"+", "-", "*", "/", "pow"};
+    options.constraints.exponent = sr::ExponentLimit{.constant_only = false};
+    const auto data = sr::generate_data(sr::physical_problems()[1], 24, 6);
+    const sr::Variation variation(options, data.feature_names);
+    sr::FunctionRegistry functions;
+    sr::Evaluator evaluator(functions, data);
+    sr::Random random(23);
+    std::size_t failures = 0;
+    for (int i = 0; i < 400; ++i) {
+        const auto tree = variation.random_tree(random, 1 + static_cast<std::size_t>(i % 19));
+        std::optional<std::vector<double>> fresh;
+        try { fresh = sr::predict(tree, functions, data); } catch (const std::domain_error&) {}
+        try {
+            const auto values = evaluator.predict(tree);
+            check(fresh && std::vector<double>(values.begin(), values.end()) == *fresh, "Reused evaluator differs: " + tree.to_string());
+        } catch (const std::domain_error&) {
+            check(!fresh, "Reused evaluator fails only where prediction fails: " + tree.to_string());
+            ++failures;
+        }
+    }
+    check(failures > 0, "Some trees are undefined, so failures midway are exercised");
+    throws([&] { evaluator.predict(E::variable("mass")); });
+}
+
+void simplify_tests() {
+    sr::FunctionRegistry functions;
+    const auto x = E::variable("x");
+    const auto text = [&](const E& expression) { return sr::simplify(expression, functions).to_string(); };
+    check(text(E::binary("+", E::binary("*", E::constant(2), E::constant(3)), x)) == "+(6, x)", "Constants are folded");
+    check(text(E::unary("cos", E::constant(0))) == "1", "Unary constant folded");
+    check(text(E::binary("-", E::binary("*", x, x), E::binary("*", x, x))) == "0", "x - x = 0");
+    check(text(E::binary("/", E::unary("sin", x), E::unary("sin", x))) == "1", "x / x = 1");
+    check(text(E::binary("*", E::constant(1), x)) == "x" && text(E::binary("*", x, E::constant(1))) == "x", "x * 1 = x");
+    check(text(E::binary("+", x, E::binary("-", E::constant(2), E::constant(2)))) == "x", "x + 0 = x after folding");
+    check(text(E::binary("*", E::constant(0), x)) == "0" && text(E::binary("/", x, E::constant(1))) == "x", "x * 0 and x / 1");
+    check(text(E::binary("/", E::constant(1), E::constant(0))) == "/(1, 0)", "Undefined constants are not folded");
+
+    // Never larger, and equal values wherever the original is defined (scalar libm: a folded
+    // constant and a computed column then use the same function).
+    const bool vector_math = sr::vector_math_enabled();
+    sr::use_vector_math(false);
+    sr::SearchOptions options;
+    options.unary_operators = {"cos", "exp"};
+    const auto data = spring(16, 9);
+    const sr::Variation variation(options, data.feature_names);
+    sr::Random random(31);
+    std::size_t changed = 0;
+    for (int i = 0; i < 300; ++i) {
+        const auto tree = variation.random_tree(random, 1 + static_cast<std::size_t>(i % 15));
+        const auto simpler = sr::simplify(tree, functions);
+        check(simpler.size() <= tree.size(), "Simplification never grows a tree");
+        changed += simpler.size() < tree.size();
+        try {
+            const auto expected = sr::predict(tree, functions, data);
+            check(sr::predict(simpler, functions, data) == expected, "Simplification keeps the values: " + tree.to_string());
+        } catch (const std::domain_error&) {
+        }
+    }
+    check(changed > 0, "Random trees contain simplifiable parts");
+    sr::use_vector_math(vector_math);
+}
+
 void constant_optimization_tests() {
     const auto data = spring(64, 7);
     sr::FunctionRegistry functions;
@@ -289,9 +415,42 @@ void constant_optimization_tests() {
     const auto fitted = sr::optimize_constants(start, mse, {.max_evaluations = 200});
     near(fitted.expression.constants()[0], 2.5, 1e-9);
     near(fitted.expression.constants()[1], 0.75, 1e-9);
-    check(fitted.loss < 1e-18 && fitted.loss < mse(start), "Coordinate search fits a linear model");
+    check(fitted.loss < 1e-18 && fitted.loss < mse(start), "The default optimizer fits a linear model");
     check(fitted.evaluations <= 200, "Evaluation budget");
     near(fitted.loss, mse(fitted.expression), 0);
+
+    // The objective of constant values (Evaluator::run, no tree per trial) gives the same result.
+    sr::Evaluator evaluator(functions, data);
+    evaluator.compile(start);
+    const auto by_values = sr::optimize_constant_values(start, [&](std::span<const double> constants) {
+        return sr::mean_loss(evaluator.run(constants), data.targets, functions.loss("mse"));
+    }, {.max_evaluations = 200});
+    check(by_values.expression == fitted.expression && by_values.loss == fitted.loss &&
+              by_values.evaluations == fitted.evaluations, "Both optimizer forms agree exactly");
+
+    using Method = sr::ConstantOptimizationOptions::Method;
+    const auto coordinate = sr::optimize_constants(start, mse, {.method = Method::coordinate, .max_evaluations = 200});
+    near(coordinate.expression.constants()[0], 2.5, 1e-9);
+    near(coordinate.expression.constants()[1], 0.75, 1e-9);
+    check(coordinate.evaluations <= 200, "Coordinate search fits a linear model within its budget");
+
+    // BFGS fits coupled nonlinear constants: 2*exp(-0.3t)*cos(3t + 0.5) from a nearby start.
+    const auto damped = sr::generate_data(sr::extended_problems()[7], 128, 3);
+    const auto damped_mse = [&](const E& expression) {
+        try {
+            return sr::mean_loss(sr::predict(expression, functions, damped), damped.targets, functions.loss("mse"));
+        } catch (const std::domain_error&) {
+            return std::numeric_limits<double>::infinity();
+        }
+    };
+    const auto t = E::variable("t");
+    const auto oscillation = E::binary(
+        "*", E::binary("*", E::constant(1.7), E::unary("exp", E::binary("*", E::constant(-0.2), t))),
+        E::unary("cos", E::binary("+", E::binary("*", E::constant(2.95), t), E::constant(0.4))));
+    const auto nonlinear = sr::optimize_constants(oscillation, damped_mse, {.method = Method::bfgs, .max_evaluations = 600});
+    const std::vector<double> truth{2, -0.3, 3, 0.5};
+    for (std::size_t i = 0; i < truth.size(); ++i) near(nonlinear.expression.constants()[i], truth[i], 1e-6);
+    check(nonlinear.evaluations <= 600 && nonlinear.loss < 1e-20, "BFGS fits coupled nonlinear constants");
 
     const auto limited = sr::optimize_constants(start, mse, {.max_evaluations = 5});
     check(limited.evaluations <= 5 && limited.loss <= mse(start), "Small budget is respected");
@@ -342,9 +501,9 @@ void search_tests() {
     check_result_shape(first, variation, true);
     const auto& stats = first.statistics;
     check(stats.stop_reason == sr::StopReason::iterations && stats.iterations == options.iterations &&
-          stats.offspring == options.iterations * options.population_size, "Iteration stopping rule");
-    check(first.population.size() == options.population_size, "Population size is constant");
-    check(stats.loss_evaluations >= options.population_size + stats.offspring, "Every member is evaluated");
+          stats.offspring == options.iterations * options.populations * options.population_size, "Iteration stopping rule");
+    check(first.population.size() == options.populations * options.population_size, "Population size is constant");
+    check(stats.loss_evaluations >= options.populations * options.population_size + stats.offspring, "Every member is evaluated");
 
     // Fit + predict on new data: the spring law 2.5 x + 0.75 is recovered with five nodes.
     const auto& best = first.best;
@@ -391,7 +550,7 @@ void observer_tests() {
     options.observer.on_iteration = [&](const sr::IterationSnapshot& snapshot) {
         snapshot_iterations.push_back(snapshot.iterations);
         snapshot_offspring.push_back(snapshot.offspring);
-        check(snapshot.population.size() == options.population_size, "Snapshot holds the population");
+        check(snapshot.population.size() == options.populations * options.population_size, "Snapshot holds all islands");
         check(!snapshot.front.empty(), "Snapshot holds the Pareto front");
         hall.clear();
         for (std::size_t i = 0; i < snapshot.hall_of_fame.size(); ++i) {
@@ -409,11 +568,18 @@ void observer_tests() {
               "Tournament reports its contestants and winner");
         check(std::set<std::size_t>(draw.contestants.begin(), draw.contestants.end()).size() == draw.contestants.size(),
               "Contestants are distinct");
+        // Ranking score: train loss times exp(parsimony_scaling * share of the complexity).
+        std::map<std::size_t, std::size_t> sizes;
+        for (const auto& member : event.population) ++sizes[member.complexity()];
+        const auto score = [&](std::size_t index) {
+            const auto& member = event.population[index];
+            const double share = static_cast<double>(sizes[member.complexity()]) / static_cast<double>(event.population.size());
+            return member.train_loss * std::exp(options.parsimony_scaling * share);
+        };
         for (std::size_t k = 0; k < draw.contestants.size(); ++k) {
             check(draw.contestants[k] < event.population.size(), "Contestant is a population index");
-            check(k == 0 || event.population[draw.contestants[k - 1]].train_loss <=
-                                event.population[draw.contestants[k]].train_loss,
-                  "Contestants are ranked by train loss");
+            check(k == 0 || score(draw.contestants[k - 1]) <= score(draw.contestants[k]),
+                  "Contestants are ranked by the parsimony-adjusted loss");
         }
         check(&event.population[draw.contestants[draw.winner]] == &selected, "Winner is the selected parent");
     };
@@ -521,6 +687,118 @@ void custom_operator_search_tests() {
     check(result.statistics.failed_evaluations > 0, "Custom operator domain errors are rejected candidates");
 }
 
+
+// Variable names used anywhere in a tree.
+void names_of(const E& expression, std::set<std::string>& output) {
+    if (expression.kind() == E::Kind::variable) output.insert(expression.name());
+    for (const auto& child : expression.children()) names_of(child, output);
+}
+
+void template_tests() {
+    // Projectile: y = v0*t - 4.905*t^2. The outer part v0*t + f is fixed; f may only use t.
+    const sr::ExpressionTemplate shape{E::binary("+", E::binary("*", E::variable("v0"), E::variable("t")), E::variable("f"))};
+    const auto learned = E::binary("*", E::constant(-4.905), E::binary("*", E::variable("t"), E::variable("t")));
+    const auto full = shape.apply(learned);
+    check(full.to_string() == "+(*(v0, t), *(-4.9050000000000002, *(t, t)))", "apply fills the placeholder: " + full.to_string());
+    check(shape.match(full) && shape.match(full)->to_string() == learned.to_string(), "match recovers the subtree");
+    check(!shape.match(E::binary("-", E::binary("*", E::variable("v0"), E::variable("t")), learned)), "Changed outer operator");
+    check(!shape.match(learned), "A bare subtree does not match the template");
+    const sr::ExpressionTemplate twice{E::binary("*", E::variable("g"), E::unary("cos", E::variable("g"))), "g"};
+    check(twice.match(twice.apply(E::variable("x"))).has_value(), "Repeated placeholder with the same subtree");
+    check(!twice.match(E::binary("*", E::variable("x"), E::unary("cos", E::constant(1)))), "Repeated placeholder must agree");
+
+    const auto problem = sr::physical_problems()[1];
+    const auto train = sr::generate_data(problem, 96, 31), validation = sr::generate_data(problem, 48, 32);
+    sr::FunctionRegistry functions;
+    sr::SearchOptions options;
+    options.expression_template = shape;
+    options.variables = {"t"};
+    options.constraints.max_size = 7;
+    options.iterations = 30;
+    options.seed = 5;
+    std::size_t events = 0;
+    bool only_learned = true;
+    options.observer.on_offspring = [&](const sr::OffspringEvent& event) {
+        ++events;
+        std::set<std::string> names;
+        names_of(event.child.expression, names);
+        only_learned = only_learned && !names.contains("v0") && event.child.expression.size() <= 7;
+    };
+    sr::validate(options, functions, train);
+    const auto result = sr::fit(train, validation, options, functions);
+    check(events > 0 && only_learned, "Variation edits only the learned subtree, with allowed variables only");
+    const sr::Variation variation(options, options.variables);
+    for (const auto* group : {&result.hall_of_fame, &result.population}) {
+        for (const auto& candidate : *group) {
+            const auto subtree = shape.match(candidate.expression);
+            check(subtree.has_value(), "Result keeps the fixed outer structure: " + candidate.expression.to_string());
+            std::set<std::string> names;
+            names_of(*subtree, names);
+            check(!names.contains("v0") && variation.admissible(*subtree), "Learned subtree uses only t and obeys limits");
+        }
+    }
+    check(result.best.train_loss < 1e-20, "Template search finds -4.905 t^2: " + result.best.expression.to_string());
+    near(result.best.train_loss, sr::mean_loss(sr::predict(result.best.expression, functions, train), train.targets,
+                                               functions.loss("mse")), 0);
+    const auto again = sr::fit(train, validation, options, functions);
+    check(again.best.expression.to_string() == result.best.expression.to_string(), "Template search is reproducible");
+
+    // Invalid templates are rejected before searching.
+    auto invalid = options;
+    invalid.observer = {};
+    invalid.expression_template = sr::ExpressionTemplate{E::binary("*", E::variable("t"), E::variable("v0"))};
+    throws([&] { sr::validate(invalid, functions, train); });  // no placeholder
+    invalid.expression_template = sr::ExpressionTemplate{E::binary("*", E::variable("t"), E::variable("f")), "t"};
+    throws([&] { sr::validate(invalid, functions, train); });  // placeholder is a feature
+    invalid.expression_template = sr::ExpressionTemplate{E::binary("*", E::variable("mass"), E::variable("f"))};
+    throws([&] { sr::validate(invalid, functions, train); });  // unknown outer variable
+    invalid.expression_template = sr::ExpressionTemplate{E::unary("sinh", E::variable("f"))};
+    throws([&] { sr::validate(invalid, functions, train); });  // unregistered outer operator
+    invalid.expression_template = sr::ExpressionTemplate{E::variable("f"), ""};
+    throws([&] { sr::validate(invalid, functions, train); });  // empty placeholder name
+}
+void island_tests() {
+    // Four islands share one hall of fame; migration spreads front entries between them.
+    const auto train = spring(96, 41), validation = spring(48, 42);
+    sr::FunctionRegistry functions;
+    sr::SearchOptions options;
+    options.populations = 4;
+    options.population_size = 20;
+    options.tournament_size = 6;
+    options.migration_fraction = 0.1;
+    options.iterations = 12;
+    options.seed = 8;
+    std::set<std::size_t> islands_seen;
+    bool consistent = true;
+    options.observer.on_offspring = [&](const sr::OffspringEvent& event) {
+        islands_seen.insert(event.island);
+        consistent = consistent && event.island < options.populations && event.population.size() == options.population_size &&
+                     event.replaced < options.population_size;
+    };
+    std::size_t snapshot_size = 0;
+    options.observer.on_iteration = [&](const sr::IterationSnapshot& snapshot) { snapshot_size = snapshot.population.size(); };
+    const auto result = sr::fit(train, validation, options, functions);
+    check(consistent && islands_seen.size() == options.populations, "Every island evolves; events refer to its members");
+    check(result.population.size() == options.populations * options.population_size &&
+              snapshot_size == result.population.size(), "Result and snapshots hold all islands");
+    check(result.statistics.offspring == options.iterations * options.populations * options.population_size,
+          "One iteration creates population_size offspring on every island");
+    check(result.best.train_loss < 1e-20 && result.best.complexity() == 5, "Islands find the spring law");
+    const sr::Variation variation(options, train.feature_names);
+    for (const auto& member : result.population) check(variation.admissible(member.expression), "Admissible members");
+    const auto again = sr::fit(train, validation, options, functions);
+    check(again.best.expression == result.best.expression && again.population.size() == result.population.size(),
+          "Island search is reproducible");
+
+    auto invalid = options;
+    invalid.observer = {};
+    invalid.populations = 0;
+    throws([&] { sr::validate(invalid, functions, train); });
+    invalid.populations = 2;
+    invalid.migration_fraction = 1.5;
+    throws([&] { sr::validate(invalid, functions, train); });
+}
+
 } // namespace
 
 int main() {
@@ -530,14 +808,19 @@ int main() {
         constraint_tests();
         option_validation_tests();
         predict_matches_evaluate_tests();
+        vector_math_tests();
         variation_property_tests();
+        evaluator_reuse_tests();
+        simplify_tests();
         constant_optimization_tests();
         search_tests();
         observer_tests();
         constrained_search_tests();
         undefined_arithmetic_search_tests();
         custom_operator_search_tests();
-        std::cout << "Tree editing, power, constraint, variation, optimization and search tests passed\n";
+        template_tests();
+        island_tests();
+        std::cout << "Tree editing, power, constraint, variation, optimization, search, template and island tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "Test failed: " << error.what() << '\n';
         return 1;

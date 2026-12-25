@@ -1,0 +1,28 @@
+date: 2026-12-13T18:55:35Z
+commit: d61f34542326e1b2b0eb0767ae1625bf9fb13ea4
+kernel: Linux 7.0.0-48-generic
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, pinned to logical CPU 2
+compiler: /usr/bin/c++ c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+build type: Release
+python: Python 3.12.15
+budget per run: 90 s; seeds: 0,1,2
+data sha256:
+c905e1aded96cc543f5cde93ac1f42c95aa55747260cfcd25bee0b9a33b0baa2  ./manifest.csv
+d0a62147c2a7284c989da7c40078fdbc5f6a21ff9282417d0419ff3ffe2fe8ed  ./oscillator_clean_test.csv
+1d22573125f863f2c38d06b9c60cc634eedd6d1c19c3718938bdff7ff977f5a6  ./oscillator_clean_train.csv
+4575af480c6b1725e46781c00e91febac08de6265b2781c847db5051f07c935e  ./oscillator_clean_validation.csv
+cd0aa755589367ca9e8bfd53c7f3591462a2e4c09563fb71b5c4e54661b8957d  ./oscillator_noisy_test.csv
+1ede47601ebfa449b77e5a3acd8c7e67d3463f874730332a2c1e451c3c7c7c2b  ./oscillator_noisy_train.csv
+09d2d14a1e65c9691045cdef94ce8f1c30eb933908be02609944b6bbda49fad8  ./oscillator_noisy_validation.csv
+26bfe63657bb9e76f104e91b0b51b811c616300f5d2c8dc854d86fbf96d6fb09  ./projectile_clean_test.csv
+0e05516cc65b3589be20886705ac1876aa453792ef6f232b26a95e3d1e72ef90  ./projectile_clean_train.csv
+a07f00ec2578509757d7be0576a8ef5d48194744232b5684882a4a4b719a9f7e  ./projectile_clean_validation.csv
+983f39c25cfe1c3662f2dd21b88f7032e470c36163ec7bc1a22843cfcbaedba4  ./projectile_noisy_test.csv
+3b7c6c18a32b054f29215c53f257ab3e82b822784f666782fe6cd85a281777e1  ./projectile_noisy_train.csv
+ab8a792afe52a41a4bfaa4654d2fe5fd7b375db0d3e5194c43ffbb931a97253c  ./projectile_noisy_validation.csv
+5d2d8f6881f2d719fc72e6f5db17d3553f4630ce8629f46270a90fc52cfd21e8  ./spring_clean_test.csv
+37ec4c877cceeef8a943da5573d777abb822398529f98945e7fc90e147e8d1d3  ./spring_clean_train.csv
+5f016446e88282500b37bfbdf0fd5bb23d606307f7d3fc22262bdc8158e02d69  ./spring_clean_validation.csv
+538768762aeb1fa23deeb09b7a7b7a5186aacaa6f528f3b82d9397525eed8b10  ./spring_noisy_test.csv
+afbb96e6b30a45c359b121125ec766b4db085b169de9510ed4d5983f0d504e0e  ./spring_noisy_train.csv
+f4041692425c815bad9c20de09660df91c2b2aa20ac68e5f206a3600d117a43d  ./spring_noisy_validation.csv
